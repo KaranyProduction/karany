@@ -28,41 +28,15 @@ void playNextInQueue(BuildContext context) {
 }
 
 /// Asks whether [item] goes next or to the end of the queue, and adds it.
+/// Who sings it can be picked on the way, but never has to be.
 Future<void> addToQueue(BuildContext context, QueueItem item) async {
-  final next = await showGlassSheet<bool>(
+  final choice = await showGlassSheet<(bool, String)>(
     context: context,
-    builder: (context) => Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              item.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.playlist_add_rounded),
-            title: const Text('Thêm vào hàng đợi'),
-            onTap: () => Navigator.pop(context, false),
-          ),
-          ListTile(
-            leading: const Icon(Icons.low_priority_rounded),
-            title: const Text('Hát tiếp theo'),
-            subtitle: const Text('Chen lên đầu hàng đợi'),
-            onTap: () => Navigator.pop(context, true),
-          ),
-        ],
-      ),
-    ),
+    builder: (context) => _AddSheet(title: item.title),
   );
-  if (next == null || !context.mounted) return;
+  if (choice == null || !context.mounted) return;
+  final (next, singer) = choice;
+  item = item.withSinger(singer);
   SongQueue.instance.add(item, next: next);
   final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
   messenger.showSnackBar(
@@ -81,6 +55,186 @@ Future<void> addToQueue(BuildContext context, QueueItem item) async {
       ),
     ),
   );
+}
+
+/// The add-to-queue sheet: optional singer, then where the song goes.
+class _AddSheet extends StatefulWidget {
+  const _AddSheet({required this.title});
+
+  final String title;
+
+  @override
+  State<_AddSheet> createState() => _AddSheetState();
+}
+
+class _AddSheetState extends State<_AddSheet> {
+  String _singer = '';
+  bool _typing = false;
+
+  void _add(bool next) => Navigator.pop(context, (next, _singer.trim()));
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        8,
+        0,
+        8,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              widget.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SingerPicker(
+              value: _singer,
+              typing: _typing,
+              onChanged: (name) => setState(() => _singer = name),
+              onType: () => setState(() => _typing = true),
+              onSubmitted: () => _add(false),
+            ),
+          ),
+          const SizedBox(height: 4),
+          ListTile(
+            leading: const Icon(Icons.playlist_add_rounded),
+            title: const Text('Thêm vào hàng đợi'),
+            onTap: () => _add(false),
+          ),
+          ListTile(
+            leading: const Icon(Icons.low_priority_rounded),
+            title: const Text('Hát tiếp theo'),
+            subtitle: const Text('Chen lên đầu hàng đợi'),
+            onTap: () => _add(true),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Recent singers as chips, plus a field for a new name. Optional: with no
+/// name picked the song is simply nobody's.
+class SingerPicker extends StatelessWidget {
+  const SingerPicker({
+    super.key,
+    required this.value,
+    required this.typing,
+    required this.onChanged,
+    required this.onType,
+    this.onSubmitted,
+  });
+
+  final String value;
+
+  /// The field for a new name is open.
+  final bool typing;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onType;
+  final VoidCallback? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final recent = SongQueue.instance.singers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final name in recent)
+              ChoiceChip(
+                label: Text(name),
+                selected: value == name,
+                onSelected: (selected) => onChanged(selected ? name : ''),
+              ),
+            if (!typing)
+              ActionChip(
+                avatar: const Icon(Icons.person_add_alt_rounded, size: 18),
+                label: Text(recent.isEmpty ? 'Ghi tên người hát' : 'Tên khác'),
+                onPressed: onType,
+              ),
+          ],
+        ),
+        if (typing) ...[
+          const SizedBox(height: 8),
+          TextField(
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.done,
+            onChanged: onChanged,
+            onSubmitted: (_) => onSubmitted?.call(),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.person_rounded),
+              hintText: 'Tên người hát (không bắt buộc)',
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Lets the user set or change who sings a queued song.
+Future<void> editSinger(BuildContext context, QueueItem item) async {
+  var singer = item.singer;
+  var typing = false;
+  final name = await showDialog<String>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('Người hát'),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              SingerPicker(
+                value: singer,
+                typing: typing,
+                onChanged: (value) => setState(() => singer = value),
+                onType: () => setState(() => typing = true),
+                onSubmitted: () => Navigator.pop(context, singer),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          if (item.singer.isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('Bỏ tên'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, singer),
+            child: const Text('Lưu'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (name != null) SongQueue.instance.setSinger(item.id, name);
 }
 
 /// Skips to the next queued song; shown while the queue has one.
@@ -161,8 +315,17 @@ class _NextUpCardState extends State<NextUpCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Bài tiếp theo',
-                  style: text.labelLarge?.copyWith(color: AppColors.orange),
+                  // As karaoke rooms call the next singer up.
+                  next.singer.isEmpty
+                      ? 'Bài tiếp theo'
+                      : 'Mời ${next.singer} lên hát',
+                  textAlign: TextAlign.center,
+                  style: next.singer.isEmpty
+                      ? text.labelLarge?.copyWith(color: AppColors.orange)
+                      : text.titleMedium?.copyWith(
+                          color: AppColors.orange,
+                          fontWeight: FontWeight.w700,
+                        ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -242,7 +405,9 @@ class QueueBar extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        next.title,
+                        next.singer.isEmpty
+                            ? next.title
+                            : '${next.title} · ${next.singer}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),
@@ -375,6 +540,8 @@ class QueueScreen extends StatelessWidget {
                               padding: const EdgeInsets.only(bottom: 10),
                               child: GlassCard(
                                 radius: 20,
+                                // Tap to set or change who sings it.
+                                onTap: () => editSinger(context, item),
                                 padding: const EdgeInsets.fromLTRB(
                                   16,
                                   12,
@@ -408,7 +575,11 @@ class QueueScreen extends StatelessWidget {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            queue.statusOf(item),
+                                            [
+                                              if (item.singer.isNotEmpty)
+                                                item.singer,
+                                              queue.statusOf(item),
+                                            ].join(' · '),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: text.bodySmall?.copyWith(

@@ -63,4 +63,25 @@ void main() {
       [item.id, item.source, item.title, item.artist, item.kind],
     );
   });
+
+  test('a singer is optional and remembered for next time', () {
+    queue.add(song('A'));
+    expect(queue.items.single.singer, '');
+    queue.add(song('B').withSinger('  Minh '));
+    expect(queue.items.last.singer, 'Minh');
+    expect(queue.singers.first, 'Minh');
+
+    final id = queue.items.first.id;
+    queue.setSinger(id, 'Lan');
+    expect(queue.items.first.singer, 'Lan');
+    expect(queue.singers.take(2), ['Lan', 'Minh']);
+    queue.setSinger(id, '');
+    expect(queue.items.first.singer, '');
+  });
+
+  test('the singer survives a JSON round trip, and old items have none', () {
+    final item = song('A').withSinger('Minh');
+    expect(QueueItem.fromJson(item.toJson()).singer, 'Minh');
+    expect(song('B').toJson().containsKey('singer'), isFalse);
+  });
 }

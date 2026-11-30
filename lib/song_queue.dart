@@ -21,6 +21,7 @@ class QueueItem {
     required this.title,
     this.artist = '',
     this.kind = QueueKind.karaoke,
+    this.singer = '',
     String? id,
   }) : id = id ?? '${DateTime.now().microsecondsSinceEpoch}';
 
@@ -30,6 +31,7 @@ class QueueItem {
     title: json['title'] as String,
     artist: json['artist'] as String? ?? '',
     kind: QueueKind.values.byName(json['kind'] as String? ?? 'karaoke'),
+    singer: json['singer'] as String? ?? '',
   );
 
   /// Unique within the queue; the same song can be queued twice.
@@ -39,12 +41,25 @@ class QueueItem {
   final String artist;
   final QueueKind kind;
 
+  /// Who sings it, if anyone said; empty otherwise.
+  final String singer;
+
+  QueueItem withSinger(String name) => QueueItem(
+    id: id,
+    source: source,
+    title: title,
+    artist: artist,
+    kind: kind,
+    singer: name.trim(),
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     'source': source,
     'title': title,
     'artist': artist,
     'kind': kind.name,
+    if (singer.isNotEmpty) 'singer': singer,
   };
 }
 
@@ -123,6 +138,29 @@ class SongQueue extends ChangeNotifier {
 
   QueueItem? get next => _items.isEmpty ? null : _items.first;
 
+  /// Names of recent singers, most recent first, offered when adding songs.
+  List<String> get singers => List.unmodifiable(_singers);
+  final _singers = <String>[];
+  static const _maxSingers = 8;
+
+  void _rememberSinger(String name) {
+    if (name.isEmpty) return;
+    _singers
+      ..remove(name)
+      ..insert(0, name);
+    if (_singers.length > _maxSingers) _singers.removeLast();
+  }
+
+  /// Sets who sings the queued item [id]; an empty name clears it.
+  void setSinger(String id, String name) {
+    final index = _items.indexWhere((item) => item.id == id);
+    if (index < 0) return;
+    _items[index] = _items[index].withSinger(name);
+    _rememberSinger(name.trim());
+    notifyListeners();
+    _save();
+  }
+
   /// Loads the saved queue. Called once at start.
   Future<void> load() async {
     try {
@@ -137,6 +175,11 @@ class SongQueue extends ChangeNotifier {
               QueueItem.fromJson((item as Map).cast<String, Object?>()),
           ]);
         _prepareAhead = data['prepareAhead'] as bool? ?? true;
+        _singers
+          ..clear()
+          ..addAll([
+            for (final name in data['singers'] as List? ?? const []) '$name',
+          ]);
       }
     } on Object {
       // A broken file starts an empty queue.
@@ -159,6 +202,7 @@ class SongQueue extends ChangeNotifier {
         jsonEncode({
           'items': [for (final item in _items) item.toJson()],
           'prepareAhead': _prepareAhead,
+          'singers': _singers,
         }),
       );
     } on Object {
@@ -185,6 +229,7 @@ class SongQueue extends ChangeNotifier {
   /// Adds [item] at the end, or [next] to be sung first.
   void add(QueueItem item, {bool next = false}) {
     next ? _items.insert(0, item) : _items.add(item);
+    _rememberSinger(item.singer);
     _changed();
     _markMade();
   }

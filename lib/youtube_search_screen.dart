@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'karaoke_screen.dart';
@@ -42,6 +44,13 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
   // Answers to an older search are dropped.
   int _search = 0;
 
+  // Typing searches once the user pauses this long, not on every key.
+  static const _typingPause = Duration(seconds: 1);
+  Timer? _typing;
+
+  /// What the last search asked for, so a pause does not repeat it.
+  String? _lastQuery;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +59,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
 
   @override
   void dispose() {
+    _typing?.cancel();
     _text.dispose();
     super.dispose();
   }
@@ -63,7 +73,15 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     }
   }
 
+  void _onChanged(String text) {
+    _typing?.cancel();
+    // A pasted link opens on Enter instead, not by itself while typing.
+    if (text.trim().length < 2 || findYoutubeLink(text) != null) return;
+    _typing = Timer(_typingPause, () => _run(typing: true));
+  }
+
   void _submit() {
+    _typing?.cancel();
     final link = findYoutubeLink(_text.text);
     if (link != null) {
       _openLink(link);
@@ -72,10 +90,13 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     _run();
   }
 
-  Future<void> _run() async {
+  /// Searches for what is typed. While [typing], the keyboard stays up and
+  /// an unchanged query is not searched again.
+  Future<void> _run({bool typing = false}) async {
     final query = youtubeQuery(_text.text, _hint);
-    if (query.isEmpty) return;
-    FocusScope.of(context).unfocus();
+    if (query.isEmpty || (typing && query == _lastQuery)) return;
+    _lastQuery = query;
+    if (!typing) FocusScope.of(context).unfocus();
     final search = ++_search;
     setState(() {
       _searching = true;
@@ -119,6 +140,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
   }
 
   void _pickHint(String hint) {
+    _typing?.cancel();
     setState(() => _hint = _hint == hint ? null : hint);
     if (_text.text.trim().isNotEmpty && findYoutubeLink(_text.text) == null) {
       _run();
@@ -162,6 +184,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
               controller: _text,
               autofocus: copied == null,
               textInputAction: TextInputAction.search,
+              onChanged: _onChanged,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),

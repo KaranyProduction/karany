@@ -50,7 +50,6 @@
   h2 { font-size: 1.4rem; margin: 40px 0 12px; }
   ol { padding-left: 1.3rem; }
   ol li { margin: 6px 0; }
-  #donate { display: none; text-align: center; }
   footer { color: var(--muted); font-size: 0.85rem; text-align: center; margin-top: 48px; }
 </style>
 </head>
@@ -77,31 +76,18 @@
   <ol>
     <li>Bấm <b>Tải APK cho Android</b> ở trên.</li>
     <li>Mở file <code>karany.apk</code> vừa tải. Nếu Android hỏi, cho phép trình duyệt cài ứng dụng từ nguồn này.</li>
-    <li>Mở Karany và cho phép truy cập nhạc. Lần đầu tạo karaoke, app tải các model xử lý (khoảng 100 MB, thêm 70 MB khi gặp bài tiếng Anh đầu tiên).</li>
+    <li>Mở Karany và cho phép truy cập nhạc. Lần đầu tạo karaoke, app tải các model xử lý (khoảng 75 MB, thêm 70 MB khi gặp bài tiếng Anh đầu tiên).</li>
   </ol>
   <p class="note">Bản mới phát hành ở cùng địa chỉ. Tải về và cài đè lên, các bài đã tạo vẫn giữ nguyên.</p>
 
   <h2>Quyền riêng tư</h2>
-  <p>Mọi xử lý âm thanh chạy trên điện thoại. Karany chỉ gửi tên bài lên <a href="https://lrclib.net">LRCLIB</a> để tìm lời, tải model từ Hugging Face ở lần dùng đầu, và kết nối YouTube khi bạn dùng tính năng YouTube. Không có tài khoản, quảng cáo hay theo dõi.</p>
+  <p>Mọi xử lý âm thanh chạy trên điện thoại. Karany chỉ gửi tên bài lên <a href="https://lrclib.net">LRCLIB</a> để tìm lời, tải model ở lần dùng đầu, và kết nối YouTube khi bạn dùng tính năng YouTube. Không có tài khoản, quảng cáo hay theo dõi.</p>
 
-  <section id="donate">
-    <h2>Ủng hộ</h2>
-    <p>Karany miễn phí. Nếu app giúp bạn hát vui hơn, bạn có thể ủng hộ để dự án tiếp tục.</p>
-    <a class="button" id="donate-link" href="#">Ủng hộ Karany</a>
-  </section>
 
   <footer>
     <p><a href="https://github.com/KaranyProduction/karany">Mã nguồn</a> theo giấy phép GPLv3 · <a href="https://github.com/KaranyProduction/karany#giấy-phép-và-ghi-nguồn">Giấy phép và ghi nguồn</a></p>
     <p>Karany không liên kết với YouTube hay Google. Hãy tôn trọng bản quyền của các bài hát bạn sử dụng.</p>
   </footer>
 </main>
-<script>
-  // Set to the donation page to show the donate section.
-  const DONATE_URL = '';
-  if (DONATE_URL) {
-    document.getElementById('donate-link').href = DONATE_URL;
-    document.getElementById('donate').style.display = 'block';
-  }
-</script>
 </body>
 </html>

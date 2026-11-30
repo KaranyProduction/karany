@@ -7,7 +7,7 @@ import 'song_backdrop.dart' show LogoArt;
 import 'ui/glass.dart';
 import 'ui/theme.dart';
 
-/// About the app: version, where it comes from, donations and licences.
+/// About the app: version, where it comes from and licences.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
@@ -56,14 +56,6 @@ class AboutScreen extends StatelessWidget {
                 style: text.bodyMedium,
               ),
               const SizedBox(height: 24),
-              if (donateUrl.isNotEmpty) ...[
-                FilledButton.icon(
-                  onPressed: () => open(donateUrl),
-                  icon: const Icon(Icons.favorite_rounded),
-                  label: const Text('Ủng hộ Karany'),
-                ),
-                const SizedBox(height: 12),
-              ],
               GlassCard(
                 padding: EdgeInsets.zero,
                 child: Column(
@@ -99,8 +91,8 @@ class AboutScreen extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 'Mọi xử lý âm thanh chạy trên máy. App chỉ gửi tên bài lên '
-                'LRCLIB để tìm lời, và tải model từ Hugging Face ở lần dùng '
-                'đầu. Karany không liên kết với YouTube hay Google.',
+                'LRCLIB để tìm lời, và tải model ở lần dùng đầu. Karany không '
+                'liên kết với YouTube hay Google.',
                 style: small,
               ),
             ],

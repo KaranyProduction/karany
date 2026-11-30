@@ -19,7 +19,7 @@ Karany là app Android tạo karaoke ngay trên điện thoại. App tách giọ
 
 ## Cài đặt
 
-Tải `karany.apk` ở [trang Releases](https://github.com/KaranyProduction/karany/releases/latest) rồi mở file để cài. Cần Android 7.0 trở lên, máy ARM64. Lần đầu tạo karaoke, app tải các model xử lý (khoảng 100 MB).
+Tải `karany.apk` ở [trang Releases](https://github.com/KaranyProduction/karany/releases/latest) rồi mở file để cài. Cần Android 7.0 trở lên, máy ARM64. Lần đầu tạo karaoke, app tải các model xử lý (khoảng 75 MB, thêm 70 MB khi gặp bài tiếng Anh đầu tiên).
 
 ## Build từ mã nguồn
 
@@ -60,8 +60,6 @@ App sử dụng hoặc tải về các thành phần sau, mỗi thành phần th
 | [just_audio](https://pub.dev/packages/just_audio), [webview_flutter](https://pub.dev/packages/webview_flutter) và các package Flutter khác | Phát nhạc, giao diện | MIT / BSD (xem trong app: Giới thiệu → Giấy phép mã nguồn mở) |
 | [LRCLIB](https://lrclib.net) | Tra lời bài hát | Dịch vụ miễn phí; app chỉ gửi tên bài |
 
+Các model được lưu nguyên bản ở bản phát hành [models-v1](https://github.com/KaranyProduction/karany/releases/tag/models-v1) để app tải nhanh và ổn định; app kiểm tra SHA-256 từng file và quay về nơi gốc trên Hugging Face nếu bản lưu lỗi. Karany là app miễn phí, phi thương mại, không có quảng cáo hay thu phí.
+
 Karany không liên kết với YouTube hay Google. Tính năng YouTube dùng API không chính thức và có thể ngừng hoạt động khi YouTube thay đổi. Hãy tôn trọng bản quyền và điều khoản của các dịch vụ bạn dùng.
-
-## Ủng hộ
-
-Karany miễn phí. Link ủng hộ sẽ có trên [trang web](https://karanyproduction.github.io/karany/).

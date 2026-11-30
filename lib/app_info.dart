@@ -5,9 +5,6 @@ import 'package:flutter/foundation.dart';
 const websiteUrl = 'https://karanyproduction.github.io/karany/';
 const sourceUrl = 'https://github.com/KaranyProduction/karany';
 
-/// Donation page; the button stays hidden while this is empty.
-const donateUrl = '';
-
 /// Licences of what the app bundles or downloads that Flutter's licence
 /// page does not list on its own: native libraries and models.
 void registerLicenses() {

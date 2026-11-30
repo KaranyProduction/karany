@@ -23,7 +23,7 @@ Tải `karany.apk` ở [trang Releases](https://github.com/KaranyProduction/kara
 
 ## Build từ mã nguồn
 
-Cần Flutter 3.50 và JDK 17.
+Cần Flutter 3.50 và JDK 21 (như JDK đi kèm Android Studio).
 
 ```sh
 flutter pub get

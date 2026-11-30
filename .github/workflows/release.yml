@@ -24,7 +24,9 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          # As Android Studio's bundled JDK. With 17, Android lint crashes on
+          # webview_flutter_android (NoSuchMethodError in JavaDocParser).
+          java-version: '21'
 
       - uses: subosito/flutter-action@v2
         with:

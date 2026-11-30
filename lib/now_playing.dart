@@ -61,37 +61,63 @@ class KaraokeSession extends ChangeNotifier {
   int tone = 0;
   static const minTone = -6, maxTone = 6;
 
+  /// How much earlier than recorded the lyrics show, in ms; negative shows
+  /// them later. For lyrics that are aligned a little off.
+  int lyricsOffsetMs = 0;
+  static const offsetStepMs = 250, maxOffsetMs = 10000;
+
+  /// Where the lyrics are at: the playback position moved by
+  /// [lyricsOffsetMs].
+  Duration get lyricsPosition =>
+      player.position + Duration(milliseconds: lyricsOffsetMs);
+
   /// Changes the key by [semitones] without changing the tempo, and
   /// remembers it for this song.
   Future<void> setTone(int semitones) async {
     tone = semitones.clamp(minTone, maxTone);
     _changed();
     await player.setPitch(pow(2, tone / 12).toDouble());
+    await _save(_toneFile, tone);
+  }
+
+  /// Shows the lyrics [ms] earlier (later when negative), remembered for
+  /// this song.
+  Future<void> setLyricsOffset(int ms) async {
+    lyricsOffsetMs = ms.clamp(-maxOffsetMs, maxOffsetMs);
+    _changed();
+    await _save(_offsetFile, lyricsOffsetMs);
+  }
+
+  static const _toneFile = 'tone.txt', _offsetFile = 'lyrics_offset.txt';
+
+  /// Stores a per-song setting, once the song's folder exists.
+  Future<void> _save(String name, int value) async {
     final dir = song;
-    if (dir != null) {
-      try {
-        await File('${dir.path}/$_toneFile').writeAsString('$tone');
-      } on Object {
-        // Only forgets the key next time.
-      }
+    if (dir == null) return;
+    try {
+      await File('${dir.path}/$name').writeAsString('$value');
+    } on Object {
+      // Only forgets the setting next time.
     }
   }
 
-  static const _toneFile = 'tone.txt';
-
-  /// The key this song was last sung in, once its folder is known.
-  Future<void> _restoreTone(Directory dir) async {
+  Future<int?> _load(Directory dir, String name) async {
     try {
-      final saved = int.parse(
-        (await File('${dir.path}/$_toneFile').readAsString()).trim(),
-      );
-      // A key chosen while processing wins over the saved one.
-      if (tone == 0 && saved != 0) await setTone(saved);
+      return int.parse((await File('${dir.path}/$name').readAsString()).trim());
     } on Object {
-      // No key saved: as recorded.
+      return null;
     }
-    // Stored now that the folder exists, if chosen while processing.
-    if (tone != 0) await setTone(tone);
+  }
+
+  /// The key and lyrics offset this song was last sung with, once its
+  /// folder is known. Ones chosen while processing win, and are stored now.
+  Future<void> _restoreSettings(Directory dir) async {
+    final savedTone = await _load(dir, _toneFile);
+    await setTone(tone == 0 ? savedTone ?? 0 : tone);
+    final savedOffset = await _load(dir, _offsetFile);
+    await setLyricsOffset(
+      lyricsOffsetMs == 0 ? savedOffset ?? 0 : lyricsOffsetMs,
+    );
   }
 
   /// Things to tell the user, shown by the karaoke screen if it is open.
@@ -187,7 +213,7 @@ class KaraokeSession extends ChangeNotifier {
       lyricsFrom = from;
       _changed();
       cover.attach(dir);
-      _restoreTone(dir);
+      _restoreSettings(dir);
       // Recognized lyrics are often wrong; look for the real ones once.
       if (from == null) lookUpLyrics();
     } catch (e) {

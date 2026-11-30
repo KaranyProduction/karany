@@ -217,6 +217,15 @@ class _KaraokeState extends State<KaraokeScreen> {
     );
   }
 
+  /// Moving the lyrics earlier or later, and editing them.
+  Future<void> lyricsOptions() async {
+    final edit = await showGlassSheet<bool>(
+      context: context,
+      builder: (context) => _LyricsSheet(session: session),
+    );
+    if (edit == true && mounted) await editLyrics();
+  }
+
   Future<void> editLyrics() async {
     final s = session;
     final dir = s.song!;
@@ -354,10 +363,10 @@ class _KaraokeState extends State<KaraokeScreen> {
                   ),
                   PlayButton(session: s, size: 68),
                   _RoundAction(
-                    hint: 'Sửa lời bài hát',
+                    hint: 'Chỉnh hoặc sửa lời',
                     label: 'Lời',
                     icon: Icons.lyrics_rounded,
-                    onTap: s.early ? null : editLyrics,
+                    onTap: lyricsOptions,
                   ),
                 ],
               ),
@@ -406,8 +415,10 @@ class _KaraokeState extends State<KaraokeScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: KaraokeLyrics(
           lyrics: lyrics,
-          ms: (snapshot.data ?? Duration.zero).inMilliseconds,
-          position: () => player.position,
+          ms:
+              (snapshot.data ?? Duration.zero).inMilliseconds +
+              session.lyricsOffsetMs,
+          position: () => session.lyricsPosition,
           style: style ?? TextStyle(fontSize: fontSize),
         ),
       ),
@@ -555,6 +566,107 @@ class _KaraokeState extends State<KaraokeScreen> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// [ms] as seconds the Vietnamese way, without a sign: "0,25", "1,5", "2".
+String formatSeconds(int ms) {
+  final text = (ms.abs() / 1000).toStringAsFixed(2);
+  return text.replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
+}
+
+/// Moves the lyrics earlier or later a quarter second at a time, and leads
+/// to editing them.
+class _LyricsSheet extends StatelessWidget {
+  const _LyricsSheet({required this.session});
+
+  final KaraokeSession session;
+
+  static String _seconds(int ms) => formatSeconds(ms);
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final offset = session.lyricsOffsetMs;
+        final step = KaraokeSession.offsetStepMs;
+        final label = offset == 0
+            ? 'Lời đang hiện đúng như căn tự động'
+            : offset > 0
+            ? 'Lời hiện sớm hơn ${_seconds(offset)} giây'
+            : 'Lời hiện muộn hơn ${_seconds(offset)} giây';
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Lời bị lệch?',
+                textAlign: TextAlign.center,
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(
+                  color: offset == 0 ? AppColors.muted : AppColors.orange,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: offset <= -KaraokeSession.maxOffsetMs
+                          ? null
+                          : () => session.setLyricsOffset(offset - step),
+                      icon: const Icon(Icons.fast_rewind_rounded),
+                      label: const Text('Hiện muộn hơn'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: offset >= KaraokeSession.maxOffsetMs
+                          ? null
+                          : () => session.setLyricsOffset(offset + step),
+                      icon: const Icon(Icons.fast_forward_rounded),
+                      label: const Text('Hiện sớm hơn'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Mỗi lần bấm 0,25 giây. Chữ chạy sau giọng hát thì bấm "Hiện '
+                'sớm hơn". App nhớ cho lần hát sau.',
+                textAlign: TextAlign.center,
+                style: text.bodySmall?.copyWith(color: AppColors.muted),
+              ),
+              if (offset != 0)
+                TextButton(
+                  onPressed: () => session.setLyricsOffset(0),
+                  child: const Text('Về như căn tự động'),
+                ),
+              const Divider(height: 24),
+              ListTile(
+                leading: const Icon(Icons.edit_note_rounded),
+                title: const Text('Sửa hoặc dán lời'),
+                subtitle: session.early
+                    ? const Text('Được sau khi xử lý xong bài')
+                    : null,
+                enabled: !session.early,
+                onTap: () => Navigator.pop(context, true),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

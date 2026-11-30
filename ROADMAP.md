@@ -94,6 +94,7 @@ Khi app chạy nền, bài đang hát hiện trong thông báo phát nhạc củ
 ## 9. Chỉnh tone và báo bản mới
 
 - Chỉnh tone trên màn hình hát: nút −/+ giữa hai mốc thời gian, mỗi bước nửa cung, từ −6 tới +6, giữ nguyên tốc độ (`setPitch` của just_audio). Chạm vào chữ "Tone" để về tone gốc. Tone được nhớ theo bài (`tone.txt` trong thư mục của bài); chọn lúc đang xử lý thì lưu khi xử lý xong.
+- Chỉnh lệch lời: nút Lời trên màn hình hát mở bảng "Lời bị lệch?" với nút "Hiện sớm hơn" và "Hiện muộn hơn", mỗi lần 0,25 giây (tối đa ±10 giây), và lối vào sửa/dán lời. Độ lệch được nhớ theo bài (`lyrics_offset.txt`).
 - Báo bản mới: màn hình chính hỏi GitHub bản phát hành mới nhất, tối đa 20 giờ một lần (`lib/update_check.dart`). Có bản mới hơn thì hiện thẻ "Có bản mới", nút Tải mở APK mới nhất, nút ✕ để bỏ qua bản đó.
 - Tìm lời: tiêu đề kiểu "TRỐNG CƠM, Dân ca quan họ…" hay "Karaoke: Trống Cơm" giờ thử thêm từng đoạn giữa dấu phẩy, hai chấm, chấm phẩy.
 

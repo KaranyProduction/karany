@@ -1,0 +1,83 @@
+[
+  {
+    "slug": "shape-of-you",
+    "genre": "pop",
+    "artist": "Ed Sheeran",
+    "title": "Ed Sheeran - Shape of You",
+    "lrclib": 33948487,
+    "youtube": "JGwWNGJdvx8",
+    "duration": 264.0
+  },
+  {
+    "slug": "someone-like-you",
+    "genre": "ballad",
+    "artist": "Adele",
+    "title": "Adele - Someone Like You",
+    "lrclib": 33610148,
+    "youtube": "hLQl3WQQoQ0",
+    "duration": 285.0
+  },
+  {
+    "slug": "blinding-lights",
+    "genre": "synth-pop",
+    "artist": "The Weeknd",
+    "title": "Blinding Lights",
+    "lrclib": 3204715,
+    "youtube": "XwxLwG2_Sxk",
+    "duration": 200.0
+  },
+  {
+    "slug": "lose-yourself",
+    "genre": "rap",
+    "artist": "Eminem",
+    "title": "Lose Yourself",
+    "lrclib": 18835951,
+    "youtube": "xFYQQPAOz7Y",
+    "duration": 327.64
+  },
+  {
+    "slug": "shallow",
+    "genre": "song ca",
+    "artist": "Lady Gaga, Bradley Cooper",
+    "title": "Shallow",
+    "lrclib": 3204998,
+    "youtube": "aU_bj9SxvdU",
+    "duration": 216.0
+  },
+  {
+    "slug": "faded",
+    "genre": "edm",
+    "artist": "Alan Walker",
+    "title": "Alan Walker - Faded",
+    "lrclib": 35310619,
+    "youtube": "60ItHLz5WEA",
+    "duration": 213.0
+  },
+  {
+    "slug": "bad-guy",
+    "genre": "pop",
+    "artist": "Billie Eilish",
+    "title": "Billie Eilish - bad guy",
+    "lrclib": 33474100,
+    "youtube": "DyDfgMOUjCI",
+    "duration": 206.0
+  },
+  {
+    "slug": "closer",
+    "genre": "edm",
+    "artist": "The Chainsmokers",
+    "title": "The Chainsmokers - Closer  ft. Halsey",
+    "lrclib": 32890144,
+    "youtube": "0zGcUoRlhmw",
+    "duration": 247.0
+  },
+  {
+    "slug": "uptown-funk",
+    "genre": "funk",
+    "artist": "Mark Ronson",
+    "title": "Mark Ronson - Uptown Funk  ft. Bruno Mars",
+    "lrclib": 36261799,
+    "youtube": "OPf0YbXqDm0",
+    "duration": 271.0
+  }
+]

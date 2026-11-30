@@ -1,0 +1,423 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'karaoke_screen.dart';
+import 'song_cache.dart';
+import 'ui/glass.dart';
+import 'ui/theme.dart';
+import 'youtube.dart';
+import 'youtube_screen.dart';
+import 'youtube_video_screen.dart';
+
+/// Words added to the search to find other versions of a song.
+const searchHints = ['remix', 'cover', 'live'];
+
+/// What to search YouTube for: [text] with [hint] added unless it already
+/// has that word.
+String youtubeQuery(String text, String? hint) {
+  final query = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (hint == null || query.isEmpty) return query;
+  final words = query.toLowerCase().split(' ');
+  return words.contains(hint) ? query : '$query $hint';
+}
+
+/// Searches YouTube for songs, or opens a pasted link.
+class YoutubeSearchScreen extends StatefulWidget {
+  const YoutubeSearchScreen({super.key, this.copiedLink});
+
+  /// A YouTube link on the clipboard, offered above the results.
+  final String? copiedLink;
+
+  @override
+  State<YoutubeSearchScreen> createState() => _YoutubeSearchScreenState();
+}
+
+class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
+  final _text = TextEditingController();
+  String? _hint;
+  List<YoutubeResult> _results = [];
+  bool _more = false, _searching = false, _loadingMore = false;
+  String? _error;
+  Set<String> _made = {};
+
+  // Answers to an older search are dropped.
+  int _search = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMade();
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMade() async {
+    try {
+      final made = await cachedYoutubeIds();
+      if (mounted) setState(() => _made = made);
+    } on Object {
+      // Only marks results; search works without it.
+    }
+  }
+
+  void _submit() {
+    final link = findYoutubeLink(_text.text);
+    if (link != null) {
+      _openLink(link);
+      return;
+    }
+    _run();
+  }
+
+  Future<void> _run() async {
+    final query = youtubeQuery(_text.text, _hint);
+    if (query.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    final search = ++_search;
+    setState(() {
+      _searching = true;
+      _error = null;
+      _results = [];
+      _more = false;
+    });
+    try {
+      final page = await searchYoutube(query);
+      if (!mounted || search != _search) return;
+      setState(() {
+        _results = page.items;
+        _more = page.more;
+      });
+      // Pages with only shorts or long mixes filter to nothing.
+      if (page.items.length < 8 && page.more) _loadMore();
+    } on StateError catch (error) {
+      if (mounted && search == _search) setState(() => _error = error.message);
+    } finally {
+      if (mounted && search == _search) setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_more) return;
+    final search = _search;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await searchYoutubeMore();
+      if (!mounted || search != _search) return;
+      final seen = {for (final r in _results) r.id};
+      setState(() {
+        _results = [..._results, ...page.items.where((r) => seen.add(r.id))];
+        _more = page.more;
+      });
+    } on StateError {
+      // The user can scroll again to retry.
+    } finally {
+      if (mounted && search == _search) setState(() => _loadingMore = false);
+    }
+  }
+
+  void _pickHint(String hint) {
+    setState(() => _hint = _hint == hint ? null : hint);
+    if (_text.text.trim().isNotEmpty && findYoutubeLink(_text.text) == null) {
+      _run();
+    }
+  }
+
+  void _openLink(String link) {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => YoutubeScreen(url: link)));
+  }
+
+  /// Karaoke videos play as they are, unless the user already made
+  /// karaoke from that video, which then opens.
+  bool _playsVideo(YoutubeResult result) =>
+      isKaraokeVideo(result.title) && !_made.contains(result.id);
+
+  Future<void> _open(YoutubeResult result) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _playsVideo(result)
+            ? YoutubeVideoScreen(url: result.url, title: result.title)
+            : KaraokeScreen(source: result.url, title: result.title),
+      ),
+    );
+    _loadMade();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copied = widget.copiedLink;
+    return GlassScaffold(
+      title: const Text('YouTube'),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              controller: _text,
+              autofocus: copied == null,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: 'Tên bài hát hoặc link YouTube',
+                suffixIcon: IconButton(
+                  tooltip: 'Tìm',
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  onPressed: _submit,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final hint in searchHints)
+                  ChoiceChip(
+                    label: Text(hint),
+                    selected: _hint == hint,
+                    onSelected: (_) => _pickHint(hint),
+                  ),
+              ],
+            ),
+          ),
+          if (copied != null) ...[
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: GlassCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                onTap: () => _openLink(copied),
+                child: Row(
+                  children: [
+                    const Icon(Icons.link_rounded, color: AppColors.orange),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Mở link vừa sao chép',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            copied,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: AppColors.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Expanded(child: _body(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    if (_searching) return const Center(child: CircularProgressIndicator());
+    final error = _error;
+    if (error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(error, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: _run, child: const Text('Thử lại')),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_results.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            _search == 0
+                ? 'Tìm bài hát trên YouTube, hoặc dán link video.'
+                : 'Không tìm thấy bài nào. Thử từ khóa khác.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.muted),
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      itemCount: _results.length + (_more ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index >= _results.length - 3) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
+        }
+        if (index == _results.length) {
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final result = _results[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _ResultTile(
+            result: result,
+            made: _made.contains(result.id),
+            video: _playsVideo(result),
+            onTap: () => _open(result),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ResultTile extends StatelessWidget {
+  const _ResultTile({
+    required this.result,
+    required this.made,
+    required this.video,
+    required this.onTap,
+  });
+
+  final YoutubeResult result;
+  final bool made;
+
+  /// Plays as a karaoke video instead of being made into karaoke.
+  final bool video;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final details = [
+      if (result.uploader.isNotEmpty) result.uploader,
+      if (formatViews(result.views).isNotEmpty) formatViews(result.views),
+    ].join(' · ');
+    return GlassCard(
+      padding: const EdgeInsets.all(8),
+      radius: 18,
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 136,
+              height: 76.5,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (result.thumbnail.isEmpty)
+                    const _NoThumbnail()
+                  else
+                    Image.network(
+                      result.thumbnail,
+                      fit: BoxFit.cover,
+                      // Decode at list size; full thumbnails cost memory.
+                      cacheWidth: 272,
+                      errorBuilder: (_, _, _) => const _NoThumbnail(),
+                    ),
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xCC000000),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        child: Text(
+                          formatDuration(result.duration),
+                          style: text.labelSmall?.copyWith(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  result.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  details,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: AppColors.muted),
+                ),
+                if (made || video) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(
+                        made
+                            ? Icons.check_circle_rounded
+                            : Icons.subtitles_rounded,
+                        size: 14,
+                        color: AppColors.orange,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        made ? 'Đã tạo karaoke' : 'Video karaoke, phát ngay',
+                        style: text.labelSmall?.copyWith(
+                          color: AppColors.orange,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoThumbnail extends StatelessWidget {
+  const _NoThumbnail();
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+    color: AppColors.glassStrong,
+    child: Icon(Icons.smart_display_rounded, color: AppColors.muted),
+  );
+}

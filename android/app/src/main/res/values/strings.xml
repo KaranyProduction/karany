@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="processing_channel">Xử lý bài hát</string>
+    <string name="processing_title">Đang tạo karaoke</string>
+    <string name="processing_cancel">Hủy</string>
+    <string name="processing_stopping">Đang dừng…</string>
+</resources>

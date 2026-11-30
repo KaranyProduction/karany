@@ -1,0 +1,102 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:karaoke_anything/lyrics_search.dart';
+
+const _lyrics =
+    'Sao không ôm anh như lần đầu tiên em đến\n'
+    'Sao không hôn anh như ngày nào còn lưu luyến';
+
+Map<String, Object?> _row(String track, String artist, {String? plain}) => {
+  'trackName': track,
+  'artistName': artist,
+  'duration': 245.0,
+  'plainLyrics': plain ?? _lyrics,
+};
+
+void main() {
+  group('lyricsQueries', () {
+    test('drops remix wording, brackets and channel noise', () {
+      expect(
+        lyricsQueries('Hoa Cưới (DJ Bibo Remix) - Đạt Long Vinh | Nhạc Hot'),
+        ['hoa cưới đạt long vinh', 'hoa cưới', 'đạt long vinh'],
+      );
+      expect(lyricsQueries('LẠC TRÔI (TRIPLE D REMIX) | 360 DEGREE MV'), [
+        'lạc trôi',
+      ]);
+      expect(
+        lyricsQueries('Kẹo Bông Gòn - H2K ft. Trunky「Cukak Remix」/ Audio'),
+        ['kẹo bông gòn h2k trunky', 'kẹo bông gòn', 'h2k trunky'],
+      );
+    });
+
+    test('handles speed up versions, file names and decomposed accents', () {
+      expect(lyricsQueries('See Tình (Speed Up Version)'), ['see tình']);
+      expect(lyricsQueries('Cắt Đôi Nỗi Sầu remix vinahouse.mp3'), [
+        'cắt đôi nỗi sầu',
+      ]);
+    });
+
+    test('drops "official music video"', () {
+      expect(
+        lyricsQueries(
+          'TĂNG DUY TÂN - CẮT ĐÔI NỖI SẦU ( ft DRUM7 ) official music video',
+        ),
+        ['tăng duy tân cắt đôi nỗi sầu', 'tăng duy tân', 'cắt đôi nỗi sầu'],
+      );
+    });
+
+    test('keeps words that only contain version words', () {
+      // "Hot" and "house" are dropped as whole words only.
+      expect(lyricsQueries('Hotel Ánh Trăng'), ['hotel ánh trăng']);
+    });
+  });
+
+  group('parseLyricsResults', () {
+    test('puts original recordings before remixes', () {
+      final matches = parseLyricsResults([
+        _row('Ngày Mai Em Đi (Remix)', 'Lê Hiếu'),
+        _row('Ngày Mai Em Đi', 'Lê Hiếu'),
+      ]);
+      expect(matches.map((m) => m.track), [
+        'Ngày Mai Em Đi',
+        'Ngày Mai Em Đi (Remix)',
+      ]);
+      expect(matches.first.duration, const Duration(seconds: 245));
+    });
+
+    test('drops entries without lyrics and repeats of one song', () {
+      final matches = parseLyricsResults([
+        _row('Ngày Mai Em Đi', 'Lê Hiếu'),
+        _row('NGÀY MAI EM ĐI', 'Le Hieu'),
+        _row('Instrumental', 'Ai đó', plain: ''),
+      ]);
+      expect(matches, hasLength(1));
+    });
+
+    test('keeps synced lines and knows which recordings they fit', () {
+      final match = parseLyricsResults([
+        {
+          ..._row('Ngày Mai Em Đi', 'Lê Hiếu'),
+          'syncedLyrics':
+              '[00:25.39] Sao không ôm anh như lần đầu tiên em đến\n'
+              '[00:29.09] Sao không hôn anh như ngày nào còn lưu luyến',
+        },
+      ]).single;
+      expect(match.synced.map((l) => l.start), [25390, 29090]);
+      expect(match.fits(const Duration(seconds: 247)), isTrue);
+      expect(match.fits(const Duration(seconds: 260)), isFalse);
+      expect(match.fits(null), isFalse);
+    });
+
+    test('falls back to timed lyrics without their time tags', () {
+      final matches = parseLyricsResults([
+        {
+          ..._row('Ngày Mai Em Đi', 'Lê Hiếu', plain: ''),
+          'syncedLyrics':
+              '[00:25.39] Sao không ôm anh như lần đầu tiên em đến\n'
+              '[00:29.09] Sao không hôn anh như ngày nào còn lưu luyến',
+        },
+      ]);
+      expect(matches.single.lyrics, _lyrics);
+    });
+  });
+}

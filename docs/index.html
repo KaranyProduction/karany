@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karany – Karaoke cho mọi bài hát</title>
+<meta name="description" content="Karany tạo karaoke cho mọi bài hát, kể cả remix và bản phối lại: tách beat, nhận lời và chạy chữ ngay trên điện thoại Android.">
+<meta property="og:title" content="Karany – Karaoke cho mọi bài hát">
+<meta property="og:description" content="Tách beat, nhận lời và chạy chữ cho mọi bài hát, ngay trên điện thoại.">
+<meta property="og:image" content="icon.png">
+<link rel="icon" href="favicon.png">
+<style>
+  :root {
+    --bg: #0d0a09;
+    --text: #f7f1ec;
+    --muted: #b3a398;
+    --orange: #ff7a1a;
+    --glass: rgba(255, 255, 255, 0.08);
+    --edge: rgba(255, 255, 255, 0.14);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(80rem 50rem at -10% -10%, rgba(255, 122, 26, 0.28), transparent 60%),
+      radial-gradient(60rem 40rem at 110% 70%, rgba(255, 90, 54, 0.16), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 0 16px 48px; }
+  a { color: var(--orange); }
+  .hero { text-align: center; padding: 64px 0 32px; }
+  .hero img { width: 112px; height: 112px; border-radius: 30%; box-shadow: 0 12px 40px rgba(255, 122, 26, 0.35); }
+  h1 { font-size: 2.6rem; margin: 20px 0 4px; letter-spacing: -0.02em; }
+  .tagline { color: var(--muted); font-size: 1.15rem; margin: 0 auto 28px; max-width: 34rem; }
+  .button {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 14px 28px; border-radius: 999px;
+    background: var(--orange); color: #1c0d03; font-weight: 700; text-decoration: none;
+  }
+  .button.secondary { background: var(--glass); color: var(--text); border: 1px solid var(--edge); }
+  .note { color: var(--muted); font-size: 0.9rem; margin-top: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 32px 0; }
+  .card { background: var(--glass); border: 1px solid var(--edge); border-radius: 24px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  h2 { font-size: 1.4rem; margin: 40px 0 12px; }
+  ol { padding-left: 1.3rem; }
+  ol li { margin: 6px 0; }
+  #donate { display: none; text-align: center; }
+  footer { color: var(--muted); font-size: 0.85rem; text-align: center; margin-top: 48px; }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <img src="icon.png" alt="Logo Karany">
+    <h1>Karany</h1>
+    <p class="tagline">Karaoke cho mọi bài hát, kể cả remix và bản phối lại chưa có bản karaoke. Tách beat, nhận lời và chạy chữ ngay trên điện thoại.</p>
+    <a class="button" href="https://github.com/KaranyProduction/karany/releases/latest/download/karany.apk">Tải APK cho Android</a>
+    <p class="note">Android 7.0 trở lên, máy ARM64. Miễn phí, mã nguồn mở.</p>
+  </section>
+
+  <div class="grid">
+    <div class="card"><h3>Tách beat trên máy</h3><p>Tách giọng hát khỏi nhạc nền ngay trên điện thoại, không gửi bài hát đi đâu.</p></div>
+    <div class="card"><h3>Lời tự động</h3><p>Nhận dạng lời tiếng Việt và tiếng Anh, tự tìm lời chuẩn trên LRCLIB rồi căn theo giọng hát.</p></div>
+    <div class="card"><h3>Chạy chữ từng âm tiết</h3><p>Chữ đổi màu theo từng âm tiết như màn hình karaoke, có đếm ngược sau đoạn dạo nhạc.</p></div>
+    <div class="card"><h3>Hát ngay</h3><p>Chỉ vài giây sau khi chọn bài là hát được, phần còn lại xử lý trong lúc bạn hát.</p></div>
+    <div class="card"><h3>Từ máy hoặc YouTube</h3><p>Chọn nhạc trên máy, hoặc tìm và dán link YouTube. Video karaoke có sẵn thì phát thẳng.</p></div>
+    <div class="card"><h3>Dùng lại offline</h3><p>Bài đã tạo được lưu lại, lần sau mở ngay, không cần mạng.</p></div>
+  </div>
+
+  <h2>Cài đặt</h2>
+  <ol>
+    <li>Bấm <b>Tải APK cho Android</b> ở trên.</li>
+    <li>Mở file <code>karany.apk</code> vừa tải. Nếu Android hỏi, cho phép trình duyệt cài ứng dụng từ nguồn này.</li>
+    <li>Mở Karany và cho phép truy cập nhạc. Lần đầu tạo karaoke, app tải các model xử lý (khoảng 100 MB, thêm 70 MB khi gặp bài tiếng Anh đầu tiên).</li>
+  </ol>
+  <p class="note">Bản mới phát hành ở cùng địa chỉ. Tải về và cài đè lên, các bài đã tạo vẫn giữ nguyên.</p>
+
+  <h2>Quyền riêng tư</h2>
+  <p>Mọi xử lý âm thanh chạy trên điện thoại. Karany chỉ gửi tên bài lên <a href="https://lrclib.net">LRCLIB</a> để tìm lời, tải model từ Hugging Face ở lần dùng đầu, và kết nối YouTube khi bạn dùng tính năng YouTube. Không có tài khoản, quảng cáo hay theo dõi.</p>
+
+  <section id="donate">
+    <h2>Ủng hộ</h2>
+    <p>Karany miễn phí. Nếu app giúp bạn hát vui hơn, bạn có thể ủng hộ để dự án tiếp tục.</p>
+    <a class="button" id="donate-link" href="#">Ủng hộ Karany</a>
+  </section>
+
+  <footer>
+    <p><a href="https://github.com/KaranyProduction/karany">Mã nguồn</a> theo giấy phép GPLv3 · <a href="https://github.com/KaranyProduction/karany#giấy-phép-và-ghi-nguồn">Giấy phép và ghi nguồn</a></p>
+    <p>Karany không liên kết với YouTube hay Google. Hãy tôn trọng bản quyền của các bài hát bạn sử dụng.</p>
+  </footer>
+</main>
+<script>
+  // Set to the donation page to show the donate section.
+  const DONATE_URL = '';
+  if (DONATE_URL) {
+    document.getElementById('donate-link').href = DONATE_URL;
+    document.getElementById('donate').style.display = 'block';
+  }
+</script>
+</body>
+</html>

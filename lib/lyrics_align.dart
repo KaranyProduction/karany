@@ -61,6 +61,13 @@ class Syllable {
 final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
 final _mark = RegExp(r'\p{M}', unicode: true);
 
+/// Whether recognized [text] is too short to be a sung line. Phrases of one
+/// or two syllables are mostly the model hearing words in an instrumental
+/// intro or break ("Hứa", "Rồi"), which then showed and ran as lyrics before
+/// anyone sang. In tools/eval (25 songs) 182 of 195 such phrases were not
+/// lyrics, and dropping them made recognition slightly better overall.
+bool tooShortToBeSung(String text) => syllables(text).length <= 2;
+
 /// Splits [text] into syllables, ignoring case and punctuation. Vietnamese
 /// writes one syllable per space-separated word.
 List<Syllable> syllables(String text) {
@@ -206,16 +213,25 @@ class AlignedLyrics {
   final double matched;
 }
 
+/// Times typed into the words, as some LRCLIB entries have them
+/// ("00:28.00 Lẻ loi nhìn người…"), at the start of a line.
+final _typedTime = RegExp(
+  r'^\s*(?:[\[(<]?\d{1,2}:\d{2}(?:[.:]\d{1,3})?[\])>]?\s*)+',
+);
+
+/// [line] without times typed in at its start.
+String withoutTypedTime(String line) => line.replaceFirst(_typedTime, '');
+
 // Section labels such as "[Điệp khúc]", "(Rap)" or "ĐK:" are not sung.
 final _label = RegExp(r'^\s*[\[(].*[\])]\s*$');
 final _heading = RegExp(r':\s*$');
 
 /// The lines of pasted lyrics that are sung, trimmed. Some LRCLIB entries
 /// append a translation after "^" ("Anh ơi anh à^Hey hey babe"); only the
-/// part before it is sung.
+/// part before it is sung. Times typed in at the start are dropped.
 List<String> lyricLines(String text) => [
   for (final raw in text.split('\n'))
-    for (final line in [raw.split('^').first])
+    for (final line in [withoutTypedTime(raw.split('^').first)])
       if (line.trim().isNotEmpty &&
           !_label.hasMatch(line) &&
           !(_heading.hasMatch(line) && syllables(line).length <= 3) &&
@@ -641,7 +657,8 @@ List<TimedText> parseLrc(String lrc) {
     final tags = _lrcTag.allMatches(row).toList();
     if (tags.isEmpty) continue;
     // Drop a translation appended after "^", as in lyricLines.
-    final text = row.substring(tags.last.end).split('^').first.trim();
+    final text = withoutTypedTime(row.substring(tags.last.end).split('^').first)
+        .trim();
     if (syllables(text).isEmpty) continue;
     for (final tag in tags) {
       final ms = (int.parse(tag[1]!) * 60000 + double.parse(tag[2]!) * 1000)
@@ -655,9 +672,12 @@ List<TimedText> parseLrc(String lrc) {
 
 /// Synced lyrics checked against this recording.
 class FittedLyrics {
-  const FittedLyrics(this.lines, this.offset);
+  const FittedLyrics(this.lines, this.offset, [this.heard = const []]);
 
   final List<TimedText> lines;
+
+  /// For each line, the share of its syllables heard in the recognition.
+  final List<double> heard;
 
   /// How much later this recording runs than the synced lyrics, in ms.
   final int offset;
@@ -700,12 +720,30 @@ FittedLyrics? fitSyncedLyrics(
   // lyrics were most likely made for this very recording.
   if (offset.abs() <= snapMs) offset = 0;
 
+  // Where each line starts here. Lines set in the intro, before anything
+  // was sung, would run alone over the music, as when an entry put its
+  // first line at 0:01, half a minute before singing: they move up to just
+  // before the first line sung, as aligned lyrics are. Later stretches
+  // with nothing heard are left alone: quiet singing, as in an outro, can
+  // go unrecognized.
+  final starts = [for (final l in synced) max(0, l.start + offset)];
+  int lengthOf(int i) =>
+      (aligned.lines[i].end - aligned.lines[i].start).clamp(1500, 6000);
+  bool sung(int i) => recognized.any(
+    (l) => l.start < starts[i] + lengthOf(i) + 1000 && l.end > starts[i] - 1000,
+  );
+  final firstSung = Iterable<int>.generate(synced.length)
+      .firstWhere(sung, orElse: () => 0);
+  for (var i = firstSung - 1; i >= 0; i--) {
+    if (starts[i + 1] - starts[i] > lengthOf(i) + 3000) {
+      starts[i] = max(0, starts[i + 1] - lengthOf(i));
+    }
+  }
+
   final lines = <TimedText>[];
   for (var i = 0; i < synced.length; i++) {
-    final start = max(0, synced[i].start + offset);
-    final next = i + 1 < synced.length
-        ? max(0, synced[i + 1].start + offset)
-        : start + 8000;
+    final start = starts[i];
+    final next = i + 1 < synced.length ? starts[i + 1] : start + 8000;
     // A line stays up about as long as it is sung, not through a break.
     final heard = aligned.lines[i];
     final sung = heard.end - heard.start;
@@ -722,7 +760,7 @@ FittedLyrics? fitSyncedLyrics(
       ]),
     );
   }
-  return FittedLyrics(lines, offset);
+  return FittedLyrics(lines, offset, aligned.lineMatched);
 }
 
 int _median(List<int> values) {

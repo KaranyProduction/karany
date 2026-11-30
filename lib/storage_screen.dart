@@ -158,7 +158,6 @@ class _StorageScreenState extends State<StorageScreen> {
                               source: source.url,
                               title: song.title,
                               video: source.video,
-                              autoplay: true,
                             ),
                           ),
                         ),

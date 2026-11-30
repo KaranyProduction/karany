@@ -17,7 +17,6 @@ Widget screenFor(QueueItem item) => item.kind == QueueKind.video
         title: item.title,
         artist: item.artist,
         singer: item.singer,
-        autoplay: true,
       );
 
 /// Replaces the current song's screen with the next queued song's.

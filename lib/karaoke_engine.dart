@@ -258,7 +258,7 @@ void _lyrics(
           recognizer.decode(stream);
           final result = _resultJson(stream);
           final text = sentenceCase((result['text'] as String? ?? '').trim());
-          if (text.isNotEmpty) {
+          if (!tooShortToBeSung(text)) {
             final tokens = [
               for (final t in result['tokens'] as List? ?? const []) '$t',
             ];

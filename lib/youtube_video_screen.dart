@@ -123,7 +123,6 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
           source: widget.url,
           title: widget.title,
           video: true,
-          autoplay: true,
           initialTone: tone,
         ),
       ),

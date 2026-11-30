@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:karaoke_anything/lyrics_align.dart';
 import 'package:karaoke_anything/lyrics_search.dart';
 
 const _lyrics =
@@ -116,5 +117,28 @@ void main() {
       ]);
       expect(matches.single.lyrics, _lyrics);
     });
+  });
+
+  test('drops ad-libs nobody sang that would only flash by', () {
+    // "Yeah no no no" is written between two sung lines with no time for it.
+    const match = LyricsMatch(
+      track: 'Ngày Mai Em Đi',
+      artist: 'Lê Hiếu',
+      duration: Duration(minutes: 4),
+      lyrics:
+          'Sao không ôm anh như lần đầu tiên em đến\n'
+          'Yeah no no no\n'
+          'Sao không hôn anh như ngày nào còn lưu luyến',
+    );
+    const recognized = [
+      TimedText(10000, 14000, 'sao không ôm anh như lần đầu tiên em đến'),
+      TimedText(14000, 18000, 'sao không hôn anh như ngày nào còn lưu luyến'),
+    ];
+    final choice = timeLyrics(recognized, match, null);
+    expect(choice.lines.map((l) => l.text), [
+      'Sao không ôm anh như lần đầu tiên em đến',
+      'Sao không hôn anh như ngày nào còn lưu luyến',
+    ]);
+    expect(choice.heard, [1.0, 1.0]);
   });
 }

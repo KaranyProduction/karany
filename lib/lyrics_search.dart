@@ -174,10 +174,20 @@ Future<List<LyricsMatch>> searchAllLyrics(String title) async {
 
 /// Lyrics chosen for a recording, with their times.
 class LyricsChoice {
-  const LyricsChoice(this.match, this.lines, this.synced, this.score);
+  const LyricsChoice(
+    this.match,
+    this.lines,
+    this.synced,
+    this.score, [
+    this.heard = const [],
+  ]);
 
   final LyricsMatch match;
   final List<TimedText> lines;
+
+  /// For each of [lines], the share of its syllables heard in the
+  /// recognition: 0 for a line nobody was heard singing.
+  final List<double> heard;
 
   /// Whether the times are LRCLIB's own, checked against the recording.
   final bool synced;
@@ -275,13 +285,39 @@ LyricsChoice timeLyrics(
       ? fitSyncedLyrics(recognized, match.synced)
       : null;
   if (fitted != null) {
-    return LyricsChoice(match, fitted.lines, true, score ?? 1);
+    final (lines, heard) = _withoutFlashes(fitted.lines, fitted.heard);
+    return LyricsChoice(match, lines, true, score ?? 1, heard);
   }
   final aligned = alignLyrics(recognized, lyricLines(match.lyrics));
+  final (lines, heard) = _withoutFlashes(aligned.lines, aligned.lineMatched);
   return LyricsChoice(
     match,
-    aligned.lines,
+    lines,
     false,
     score ?? aligned.heardMatched,
+    heard,
   );
+}
+
+/// Lines nobody was heard singing that timing squeezed into less than
+/// this would only flash by: ad-libs written into the lyrics ("Yeah, no no
+/// no", "Baby, baby") that the recording does not have.
+const _flashMs = 1000;
+
+/// [lines] without those that would only flash by; see [_flashMs].
+/// Dropping every line not heard instead lost five sung lines for each one
+/// not sung (tools/eval/auto_lyrics.dart): recognition misses quiet or fast
+/// singing.
+(List<TimedText>, List<double>) _withoutFlashes(
+  List<TimedText> lines,
+  List<double> heard,
+) {
+  final kept = <TimedText>[], keptHeard = <double>[];
+  for (var i = 0; i < lines.length; i++) {
+    final share = i < heard.length ? heard[i] : 1.0;
+    if (share == 0 && lines[i].end - lines[i].start < _flashMs) continue;
+    kept.add(lines[i]);
+    keptHeard.add(share);
+  }
+  return (kept, keptHeard);
 }

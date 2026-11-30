@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -189,6 +191,9 @@ class KaraokeLyrics extends StatelessWidget {
   /// A break this long before a line gets a countdown.
   static const countdownAfterMs = 4000;
 
+  /// Height taken besides the two places: the countdown and the gaps.
+  static const _chrome = 24.0 + 8 + 20;
+
   @override
   Widget build(BuildContext context) {
     // The first line not finished: being sung, or next after a break.
@@ -207,8 +212,15 @@ class KaraokeLyrics extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = style.fontSize ?? 28;
-        final height = (style.height ?? 1.3) * size * lines;
+        // Smaller when the two places would not fit, as while the skip
+        // button takes room below.
+        final lineHeight = style.height ?? 1.3;
+        final room = (constraints.maxHeight - _chrome) / 2;
+        final size = min(
+          style.fontSize ?? 28,
+          max(minFont, room / (lineHeight * lines)),
+        );
+        final height = lineHeight * size * lines;
         Widget place(int? index, Alignment alignment) => SizedBox(
           height: height,
           child: Align(

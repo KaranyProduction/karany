@@ -192,7 +192,9 @@ def lyrics(rec, samples, tokens_per_second=None, pauses=None, quiet_rms=150,
             stream.accept_waveform(16000, np.asarray(phrase[:length], np.float32))
             rec.decode_stream(stream)
             text = stream.result.text.strip()
-            if text:
+            # As the app (tooShortToBeSung): one or two syllables are mostly
+            # words heard in an instrumental intro or break.
+            if len(text.split()) > 2:
                 line = {"start": start // 16, "end": (start + length) // 16,
                         "text": text}
                 timed = words(stream.result, start // 16)

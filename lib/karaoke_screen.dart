@@ -31,7 +31,7 @@ class KaraokeScreen extends StatefulWidget {
     required this.title,
     this.artist = '',
     this.singer = '',
-    this.autoplay = false,
+    this.autoplay = true,
     this.video = false,
     this.initialTone = 0,
   });
@@ -49,8 +49,8 @@ class KaraokeScreen extends StatefulWidget {
   /// The singer, when known, to search lyrics with.
   final String artist;
 
-  /// Start playing as soon as the song can be sung, as songs from the queue
-  /// do.
+  /// Start playing as soon as the song can be sung. Opening the song that
+  /// is already playing picks it up as it is instead.
   final bool autoplay;
   @override
   State<KaraokeScreen> createState() => _KaraokeState();
@@ -591,8 +591,12 @@ class _KaraokeState extends State<KaraokeScreen> {
         return Stack(
           children: [
             Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+              // Leaves room for the skip button while it shows, so it does
+              // not cover a line that wraps.
+              child: AnimatedPadding(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOut,
+                padding: EdgeInsets.fromLTRB(8, 0, 8, skip == null ? 0 : 60),
                 child: KaraokeLyrics(
                   lyrics: lyrics,
                   ms: ms,

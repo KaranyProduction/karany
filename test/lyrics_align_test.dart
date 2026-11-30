@@ -209,6 +209,25 @@ void main() {
       expect(fitSyncedLyrics(recognized, synced(0, jitter: 4000)), isNull);
     });
 
+    test('moves a line set long before anyone sings up to the next line', () {
+      // As an LRCLIB entry with its first line at 0:01, 30 s before singing.
+      final wrong = synced(0);
+      wrong[0] = TimedText(1000, 0, words[0]);
+      final fit = fitSyncedLyrics(recognized, wrong)!;
+      expect(fit.lines.first.start, inInclusiveRange(10000, 15000 - 1500));
+      expect(fit.lines[1].start, 15000);
+    });
+
+    test('moves a line nobody sang at its time up to the next line', () {
+      // An intro line no one sings in this recording, set in the intro.
+      final lines = [TimedText(1000, 0, 'la la hu hu ho'), ...synced(0)];
+      final fit = fitSyncedLyrics(recognized, lines)!;
+      expect(fit.lines.first.text, 'la la hu hu ho');
+      expect(fit.lines.first.start, greaterThan(5000));
+      expect(fit.lines.first.start, lessThan(10000));
+      expect(fit.lines[1].start, 10000);
+    });
+
     test('rejects when too few lines were recognized to check', () {
       expect(fitSyncedLyrics(recognized.sublist(0, 2), synced(0)), isNull);
     });
@@ -266,6 +285,44 @@ Liên hệ booking: 0900 000 000
         lyricsFromDescription('Official MV\nhttps://x.y\nSubscribe nhé'),
         isNull,
       );
+    });
+  });
+
+  group('tooShortToBeSung', () {
+    test('drops one or two syllables heard in an intro', () {
+      expect(tooShortToBeSung(''), isTrue);
+      expect(tooShortToBeSung('Hứa'), isTrue);
+      expect(tooShortToBeSung('Ôi, rồi!'), isTrue);
+    });
+
+    test('keeps real lines', () {
+      expect(tooShortToBeSung('Anh ơi anh à'), isFalse);
+      expect(tooShortToBeSung('Đầu tư được'), isFalse);
+    });
+  });
+
+  group('times typed into lyrics', () {
+    test('are dropped from plain lyrics', () {
+      expect(
+        lyricLines(
+          '00:00.00 Chẳng giữ những lời hứa\n00:05.00 Lúc xưa từng '
+          'hẹn thề\n[01:02] (01:03.5) Giấc mơ lụi tàn',
+        ),
+        ['Chẳng giữ những lời hứa', 'Lúc xưa từng hẹn thề', 'Giấc mơ lụi tàn'],
+      );
+    });
+
+    test('are dropped from synced lyrics', () {
+      expect(
+        parseLrc('[00:36.29] 00:05.00 Lúc xưa từng hẹn thề').single.text,
+        'Lúc xưa từng hẹn thề',
+      );
+    });
+
+    test('leave times that are sung alone', () {
+      expect(lyricLines('Hẹn em lúc 7:30 tối nay'), [
+        'Hẹn em lúc 7:30 tối nay',
+      ]);
     });
   });
 }

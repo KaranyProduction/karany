@@ -121,8 +121,10 @@ Future<void> main(List<String> args) async {
     final (wrongPick, wrongScore) = best(recognized[slug]!, results[other]!);
     wrong.add(wrongScore);
     if (wrongScore >= 0.2) {
-      print('  nhầm: $slug + kết quả của $other -> ${wrongPick?.track} '
-          '${(wrongScore * 100).round()}%');
+      print(
+        '  nhầm: $slug + kết quả của $other -> ${wrongPick?.track} '
+        '${(wrongScore * 100).round()}%',
+      );
     }
   }
   // What the user sees with automatic lyrics: synced lyrics when they fit
@@ -137,13 +139,52 @@ Future<void> main(List<String> args) async {
         milliseconds: ((s['duration'] as num) * 1000).round(),
       ),
   };
+  var shownLines = 0, extra = 0, extraRemix = 0, remixLines = 0;
+  final remixes = {
+    for (final s in jsonDecode(
+      File('$root/songs_remix.json').readAsStringSync(),
+    ) as List)
+      s['slug'] as String,
+  };
   var lines = 0, raw1 = 0, raw2 = 0, auto1 = 0, auto2 = 0, synced = 0;
+  // Songs whose first shown line starts over 2 s before singing does: the
+  // lyrics run during the intro.
+  final early = <String>[];
   for (final slug in slugs) {
     final heard = recognized[slug]!;
     // The app's own choice, as it applies it.
     final choice = chooseLyrics(heard, results[slug]!, length[slug]);
     if (choice?.synced ?? false) synced++;
     final shown = choice?.lines ?? heard;
+    final reference = parseLrc(
+      File('$root/data/$slug/lyrics.lrc').readAsStringSync(),
+    );
+    // Shown lines not sung then: no reference line with these words
+    // within 3 s.
+    if (choice != null) {
+      for (final s in shown) {
+        final sung = reference.any(
+          (r) => sameWords(r.text, s.text) && (r.start - s.start).abs() <= 3000,
+        );
+        shownLines++;
+        if (remixes.contains(slug)) remixLines++;
+        if (!sung) {
+          if (Platform.environment['SHOW_EXTRA'] != null) {
+            print('  dư: $slug ${s.start} ${s.text}');
+          }
+          extra++;
+          if (remixes.contains(slug)) extraRemix++;
+        }
+      }
+    }
+    if (shown.isNotEmpty &&
+        reference.isNotEmpty &&
+        shown.first.start < reference.first.start - 2000) {
+      early.add(
+        '$slug (${(shown.first.start / 1000).toStringAsFixed(1)}s, hát '
+        '${(reference.first.start / 1000).toStringAsFixed(1)}s)',
+      );
+    }
     for (final line in parseLrc(
       File('$root/data/$slug/lyrics.lrc').readAsStringSync(),
     )) {
@@ -167,6 +208,17 @@ Future<void> main(List<String> args) async {
   print(
     '  lời tự tìm và căn (đề xuất):   ≤1s ${share(auto1)}  ≤2s ${share(auto2)}'
     '  ($synced bài dùng mốc LRCLIB có sẵn)',
+  );
+
+  print(
+    'câu dư (hiện mà không hát lúc đó): $extra / $shownLines câu'
+    ' (${(extra / max(shownLines, 1) * 100).toStringAsFixed(1)}%), remix '
+    '$extraRemix / $remixLines '
+    '(${(extraRemix / max(remixLines, 1) * 100).toStringAsFixed(1)}%)',
+  );
+  print(
+    'lời chạy trước khi hát (câu đầu sớm hơn 2s): ${early.length} bài'
+    '${early.isEmpty ? '' : ': ${early.join(', ')}'}',
   );
 
   right.sort();

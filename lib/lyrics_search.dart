@@ -273,6 +273,51 @@ LyricsChoice? chooseLyrics(
   return timeLyrics(recognized, ranked.first.$1, length, score: best);
 }
 
+/// Lyrics for a song still being processed: the result whose words account
+/// for most of the lines [recognized] so far, aligned to them up to where
+/// recognition has reached. Null until one clearly fits.
+///
+/// A few lines are easily matched by chance, so this asks more than
+/// [chooseLyrics]. In tools/eval/partial_lyrics.dart (25 songs cut at 20 to
+/// 90 s), another song's lyrics covered up to 70% of 10 syllables, but at
+/// most 47% from 40 syllables on and 28% from 100; the right lyrics of
+/// Vietnamese songs mostly covered 75% or more.
+LyricsChoice? chooseEarlyLyrics(
+  List<TimedText> recognized,
+  List<LyricsMatch> matches,
+) {
+  if (recognized.isEmpty) return null;
+  final heard = recognized.fold(0, (n, l) => n + syllables(l.text).length);
+  final needed = heard >= 100
+      ? 0.45
+      : heard >= 40
+      ? 0.6
+      : null;
+  if (needed == null) return null;
+  LyricsMatch? best;
+  AlignedLyrics? aligned;
+  for (final match in matches.take(20)) {
+    final a = alignLyrics(recognized, lyricLines(match.lyrics));
+    if (aligned == null || a.heardMatched > aligned.heardMatched) {
+      best = match;
+      aligned = a;
+    }
+  }
+  if (best == null || aligned == null || aligned.heardMatched < needed) {
+    return null;
+  }
+  // Lines past what was recognized are only guessed: shown once heard.
+  final reached = recognized.last.end;
+  final (lines, shares) = _withoutFlashes(aligned.lines, aligned.lineMatched);
+  final kept = <TimedText>[], keptShares = <double>[];
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].start >= reached) break;
+    kept.add(lines[i]);
+    keptShares.add(shares[i]);
+  }
+  return LyricsChoice(best, kept, false, aligned.heardMatched, keptShares);
+}
+
 /// Times [match] for this recording: its synced times when they fit,
 /// otherwise its words aligned to [recognized].
 LyricsChoice timeLyrics(

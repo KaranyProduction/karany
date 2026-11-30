@@ -551,11 +551,11 @@ class _KaraokeState extends State<KaraokeScreen> {
       RepaintBoundary(child: _lyricsView(context, fontSize));
 
   Widget _lyricsView(BuildContext context, double fontSize) {
-    final current = session.live;
-    if (session.early && current != null) {
-      // Lines appear as they are recognized.
+    if (session.early) {
+      // Lines appear as they are recognized, in the words of the online
+      // lyrics once those fit.
       return ValueListenableBuilder<List<TimedText>>(
-        valueListenable: current.lines,
+        valueListenable: session.earlyLyrics,
         builder: (context, lines, _) => lyricsOf(context, lines, fontSize),
       );
     }

@@ -62,7 +62,8 @@ Cách làm (`lib/live_song.dart`):
 - Lời hiện dần theo từng câu. Bước nhận lời đọc giọng đã tách ngay trong lúc file đang được ghi, và dò khoảng lặng trực tiếp trên bản 44,1 kHz.
 - Chỉ cho tua tới phần đã xử lý (trừ lề 3 giây). Thanh tua hiện phần đã xong bằng màu nhạt hơn.
 - Trên máy chậm (xử lý chậm hơn tốc độ phát), app chờ đến khi phát từ đầu tới cuối mà không bắt kịp phần đang xử lý, dựa trên tốc độ đo được từ đầu bài.
-- Trong lúc xử lý, nút Beat/Giọng và Lời bị tắt. Tìm lời trên LRCLIB và nhận lại bằng model tiếng Anh vẫn chạy sau khi có lời của cả bài, rồi thay lời đang hiện.
+- Trong lúc xử lý, nút Beat/Giọng và Lời bị tắt. Nhận lại bằng model tiếng Anh và bước chọn lời cuối cùng vẫn chạy sau khi có lời của cả bài, rồi thay lời đang hiện.
+- App tìm lời trên LRCLIB ngay khi bắt đầu xử lý. Mỗi khi nhận thêm câu, app căn các kết quả với phần đã nghe (`chooseEarlyLyrics`); khi một bản lời khớp rõ, câu đã nghe hiện bằng chữ của lời đó thay cho lời nhận dạng thô. Vì vài câu đầu dễ khớp nhầm, ngưỡng cao hơn lúc có cả bài: từ 40 âm tiết và khớp ≥60%, hoặc từ 100 âm tiết và khớp ≥45%. Trong `tools/eval/partial_lyrics.dart` (25 bài cắt ở 20–90 giây), lời bài khác khớp tối đa 47% từ 40 âm tiết và 28% từ 100 âm tiết. Kết quả tìm được dùng lại cho bước chọn lời cuối cùng.
 - Cache chỉ được ghi khi cả bài đã xong. Thoát giữa chừng thì xử lý bị hủy và thư mục tạm bị dọn như trước.
 
 Còn lại cần đo trên điện thoại thật: thời gian tới lúc hát được, và việc chạy song song tách giọng với nhận lời có làm máy nóng hoặc chậm hơn không.
@@ -95,7 +96,7 @@ Khi app chạy nền, bài đang hát hiện trong thông báo phát nhạc củ
 
 - Chỉnh tone trên màn hình hát: nút −/+ giữa hai mốc thời gian, mỗi bước nửa cung, từ −6 tới +6, giữ nguyên tốc độ (`setPitch` của just_audio). Chạm vào chữ "Tone" để về tone gốc. Tone được nhớ theo bài (`tone.txt` trong thư mục của bài); chọn lúc đang xử lý thì lưu khi xử lý xong.
 - Chỉnh lệch lời: nút Lời trên màn hình hát mở bảng "Lời bị lệch?" với nút "Hiện sớm hơn" và "Hiện muộn hơn", mỗi lần 0,25 giây (tối đa ±10 giây), và lối vào sửa/dán lời. Độ lệch được nhớ theo bài (`lyrics_offset.txt`).
-- Báo bản mới: màn hình chính hỏi GitHub bản phát hành mới nhất, tối đa 20 giờ một lần (`lib/update_check.dart`). Có bản mới hơn thì hiện thẻ "Có bản mới", nút Tải mở APK mới nhất, nút ✕ để bỏ qua bản đó.
+- Báo bản mới: màn hình chính hỏi GitHub bản phát hành mới nhất, tối đa 3 giờ một lần, khi mở app và khi quay lại app từ nền (`lib/update_check.dart`). Có bản mới hơn thì hiện thẻ "Có bản mới", nút Tải mở APK mới nhất, nút ✕ để bỏ qua bản đó. Màn Giới thiệu có nút "Kiểm tra bản mới" để hỏi ngay.
 - Tìm lời: tiêu đề kiểu "TRỐNG CƠM, Dân ca quan họ…" hay "Karaoke: Trống Cơm" giờ thử thêm từng đoạn giữa dấu phẩy, hai chấm, chấm phẩy.
 
 ## 10. Hát cùng ca sĩ (song ca)

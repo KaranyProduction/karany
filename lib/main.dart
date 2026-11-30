@@ -78,15 +78,24 @@ class MusicLibrary extends StatefulWidget {
   State<MusicLibrary> createState() => _MusicLibraryState();
 }
 
-class _MusicLibraryState extends State<MusicLibrary> {
+class _MusicLibraryState extends State<MusicLibrary>
+    with WidgetsBindingObserver {
   List<AudioTrack> _tracks = [];
   String _query = '';
   final _search = TextEditingController();
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
+  }
+
+  /// The app often stays in the background for days: back in front, it
+  /// looks for a new release again (at most every few hours).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _update == null) _checkUpdate();
   }
 
   String? _error;
@@ -103,6 +112,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scan();
     _checkUpdate();
     // Links shared from YouTube while the app runs, then one that launched it.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,13 @@ import 'lyrics_search.dart';
 import 'lyrics_store.dart';
 import 'song_backdrop.dart';
 import 'song_queue.dart';
+
+/// [chooseEarlyLyrics] in an isolate. Top-level so the closure sent there
+/// holds only its arguments, not a session.
+Future<LyricsChoice?> _earlyLyricsOf(
+  List<TimedText> heard,
+  List<LyricsMatch> matches,
+) => Isolate.run(() => chooseEarlyLyrics(heard, matches));
 
 /// One song being sung: its processing, player, lyrics and cover. It lives
 /// in [NowPlaying], not in a screen, so the song keeps playing (and
@@ -70,6 +78,19 @@ class KaraokeSession extends ChangeNotifier {
   /// The song while it is still processed, sung from what is ready. It stays
   /// the player's source after processing until the stems are switched.
   LiveSong? live;
+
+  /// The lines shown while the song is processed: online lyrics aligned to
+  /// what was recognized so far once they clearly fit ([earlyChoice]),
+  /// else the recognized lines themselves.
+  final earlyLyrics = ValueNotifier<List<TimedText>>(const []);
+
+  /// The online lyrics behind [earlyLyrics], if any.
+  LyricsChoice? earlyChoice;
+
+  /// Online results for this song, searched as soon as processing starts so
+  /// real lyrics can replace recognized ones while it goes on.
+  Future<List<LyricsMatch>>? _online;
+  bool _matching = false, _matchAgain = false;
 
   /// Key change in semitones, from [minTone] to [maxTone]: lower for a
   /// man singing a woman's song and the other way round.
@@ -172,10 +193,54 @@ class KaraokeSession extends ChangeNotifier {
     player.play();
   }
 
+  /// New lines recognized: shows them, or the online lyrics they match.
+  void _onLiveLines() {
+    final lines = live?.lines.value ?? const <TimedText>[];
+    final choice = earlyChoice;
+    // Until online lyrics fit, the recognized lines show as they come.
+    if (choice == null) earlyLyrics.value = lines;
+    _matchEarly();
+  }
+
+  /// Aligns the online results to the lines recognized so far, off the UI
+  /// thread, one run at a time.
+  Future<void> _matchEarly() async {
+    final online = _online;
+    if (online == null) return;
+    if (_matching) {
+      _matchAgain = true;
+      return;
+    }
+    _matching = true;
+    try {
+      do {
+        _matchAgain = false;
+        final List<LyricsMatch> matches;
+        try {
+          matches = await online;
+        } on Object {
+          return; // Offline: recognized lines it is.
+        }
+        final heard = live?.lines.value ?? const <TimedText>[];
+        if (matches.isEmpty || heard.isEmpty) return;
+        final choice = await _earlyLyricsOf(heard, matches);
+        if (_disposed || live == null || song != null) return;
+        if (choice != null) {
+          earlyChoice = choice;
+          earlyLyrics.value = choice.lines;
+          _changed();
+        }
+      } while (_matchAgain);
+    } finally {
+      _matching = false;
+    }
+  }
+
   void _closeLive() {
     final current = live;
     if (current == null) return;
     live = null;
+    current.lines.removeListener(_onLiveLines);
     current.playable.removeListener(_onLiveChanged);
     player.stop();
     current.dispose();
@@ -202,7 +267,11 @@ class KaraokeSession extends ChangeNotifier {
       if (_disposed || token.isCancelled) return;
       current.adopted = true;
       song.playable.addListener(_onLiveChanged);
+      song.lines.addListener(_onLiveLines);
       live = song;
+      // Real lyrics can replace recognized ones while processing goes on.
+      _online ??= searchAllLyrics(searchTitle)..ignore();
+      _onLiveLines();
       _changed();
       player.setAudioSource(song.source).ignore();
     }
@@ -225,7 +294,10 @@ class KaraokeSession extends ChangeNotifier {
       if (live == null) await player.setFilePath('${dir.path}/music.m4a');
       _startOnce();
       song = dir;
-      lyrics = lines;
+      // Online lyrics matched while processing stay up while the final
+      // choice is made, rather than flashing back to recognized ones.
+      final early = earlyChoice;
+      lyrics = from == null && early != null ? early.lines : lines;
       lyricsFrom = from;
       _changed();
       cover.attach(dir);
@@ -315,10 +387,15 @@ class KaraokeSession extends ChangeNotifier {
     lookingUp = true;
     _changed();
     try {
+      final online = _online;
       final choice = await findLyricsOnline(
         song!,
         searchTitle,
         player.duration,
+        // The results searched while processing, if that search worked.
+        search: online == null
+            ? searchAllLyrics
+            : (title) => online.catchError((_) => searchAllLyrics(title)),
       );
       await reloadLyrics();
       if (choice != null) _say(describe(choice));
@@ -361,6 +438,7 @@ class KaraokeSession extends ChangeNotifier {
       await player.setFilePath(path, initialPosition: position);
       if (_disposed) return;
       // The player now reads the stored tracks.
+      live?.lines.removeListener(_onLiveLines);
       live?.playable.removeListener(_onLiveChanged);
       live?.dispose();
       live = null;
@@ -487,6 +565,7 @@ class KaraokeSession extends ChangeNotifier {
     _ended?.cancel();
     player.dispose();
     live?.dispose();
+    earlyLyrics.dispose();
     cover.dispose();
     messages.close();
     super.dispose();

@@ -141,4 +141,60 @@ void main() {
     ]);
     expect(choice.heard, [1.0, 1.0]);
   });
+
+  group('chooseEarlyLyrics', () {
+    const song = [
+      'Chẳng giữ những lời hứa',
+      'Lúc xưa từng hẹn thề',
+      'Đón đưa cùng người về',
+      'Những nơi mà ta êm ấm',
+      'Lời chia tay em nói',
+      'Thế thôi đành ngậm ngùi',
+      'Lẻ loi nhìn người yên vui cùng ai',
+      'Ngồi ôm bao nỗi nhớ',
+      'Ngẩn ngơ vẫn đợi chờ',
+      'Giấc mơ lụi tàn',
+      'Để con tim lặng im vỡ nát',
+      'Giờ hai ta hai hướng',
+    ];
+    final match = LyricsMatch(
+      track: 'Tình Ta Hai Ngã',
+      artist: 'Aki Khoa',
+      duration: const Duration(minutes: 6),
+      lyrics: song.join('\n'),
+    );
+    const other = LyricsMatch(
+      track: 'Ngày Mai Em Đi',
+      artist: 'Lê Hiếu',
+      duration: Duration(minutes: 4),
+      lyrics: _lyrics,
+    );
+    // The first [count] lines as heard, the first word of each misheard.
+    List<TimedText> heard(int count) => [
+      for (var i = 0; i < count; i++)
+        TimedText(
+          30000 + i * 4000,
+          33000 + i * 4000,
+          song[i].replaceFirst(RegExp(r'^\S+'), 'trong').toUpperCase(),
+        ),
+    ];
+
+    test('waits for enough recognized words', () {
+      // Three lines, 15 syllables: other lyrics often fit that many.
+      expect(chooseEarlyLyrics(heard(3), [match, other]), isNull);
+    });
+
+    test('shows the real words of the lines heard so far', () {
+      final choice = chooseEarlyLyrics(heard(9), [other, match])!;
+      expect(choice.match.track, 'Tình Ta Hai Ngã');
+      expect(choice.lines.first.text, 'Chẳng giữ những lời hứa');
+      expect(choice.lines.first.start, closeTo(30000, 500));
+      // Nothing past what was recognized.
+      expect(choice.lines.map((l) => l.text), song.take(9));
+    });
+
+    test('keeps recognized lines when no lyrics fit', () {
+      expect(chooseEarlyLyrics(heard(9), [other]), isNull);
+    });
+  });
 }

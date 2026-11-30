@@ -7,7 +7,7 @@
 <meta name="description" content="Karany tạo karaoke cho mọi bài hát, kể cả remix và bản phối lại: tách beat, nhận lời và chạy chữ ngay trên điện thoại Android.">
 <meta property="og:title" content="Karany – Karaoke cho mọi bài hát">
 <meta property="og:description" content="Tách beat, nhận lời và chạy chữ cho mọi bài hát, ngay trên điện thoại.">
-<meta property="og:image" content="icon.png">
+<meta property="og:image" content="https://karanyproduction.github.io/karany/screens/tablet.webp">
 <link rel="icon" href="favicon.png">
 <style>
   :root {
@@ -51,6 +51,17 @@
   ol { padding-left: 1.3rem; }
   ol li { margin: 6px 0; }
   footer { color: var(--muted); font-size: 0.85rem; text-align: center; margin-top: 48px; }
+  .shots {
+    display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
+    padding: 4px 0 12px; margin: 0 -16px; padding-inline: 16px;
+  }
+  .shots figure { flex: 0 0 auto; width: min(220px, 62vw); margin: 0; scroll-snap-align: start; }
+  .shots img, .wide img {
+    width: 100%; height: auto; display: block;
+    border-radius: 22px; border: 1px solid var(--edge); background: #1a1411;
+  }
+  figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 8px; text-align: center; }
+  .wide { margin: 18px 0 0; }
 </style>
 </head>
 <body>
@@ -62,6 +73,18 @@
     <a class="button" href="https://github.com/KaranyProduction/karany/releases/latest/download/karany.apk">Tải APK cho Android</a>
     <p class="note">Android 7.0 trở lên, máy ARM64. Miễn phí, mã nguồn mở.</p>
   </section>
+
+  <h2>Ảnh trong app</h2>
+  <p class="note">Ảnh bìa, thumbnail và tên kênh trong ảnh đã được làm mờ. Lời hát minh hoạ là dân ca và bài hát thuộc phạm vi công cộng.</p>
+  <div class="shots">
+    <figure><img src="screens/youtube-search.webp" width="540" height="1212" loading="lazy" alt="Tìm Trống Cơm trên YouTube ngay trong app, nút gợi ý karaoke đang bật"><figcaption>Tìm bài thẳng trên YouTube</figcaption></figure>
+    <figure><img src="screens/youtube-karaoke.webp" width="540" height="1212" loading="lazy" alt="Karaoke tạo từ một bản phối dân ca trên YouTube, lời chạy chữ màu cam"><figcaption>Biến bản phối trên YouTube thành karaoke</figcaption></figure>
+    <figure><img src="screens/karaoke.webp" width="540" height="1212" loading="lazy" alt="Màn hình hát: lời chạy chữ màu cam theo từng âm tiết"><figcaption>Chạy chữ theo từng âm tiết</figcaption></figure>
+    <figure><img src="screens/library.webp" width="540" height="1212" loading="lazy" alt="Thư viện nhạc với hàng đợi và thanh đang phát"><figcaption>Thư viện, hàng đợi, đang phát</figcaption></figure>
+    <figure><img src="screens/queue.webp" width="540" height="1212" loading="lazy" alt="Hàng đợi có ghi tên người hát"><figcaption>Hàng đợi, ghi tên người hát</figcaption></figure>
+    <figure><img src="screens/next-up.webp" width="540" height="1212" loading="lazy" alt="Thẻ mời người hát kế tiếp, đếm ngược"><figcaption>Mời người kế tiếp lên hát</figcaption></figure>
+  </div>
+  <figure class="wide"><img src="screens/tablet.webp" width="1280" height="800" loading="lazy" alt="Màn hình hát trên máy tính bảng xoay ngang"><figcaption>Máy tính bảng và điện thoại xoay ngang: lời to cho cả phòng</figcaption></figure>
 
   <div class="grid">
     <div class="card"><h3>Tách beat trên máy</h3><p>Tách giọng hát khỏi nhạc nền ngay trên điện thoại, không gửi bài hát đi đâu.</p></div>

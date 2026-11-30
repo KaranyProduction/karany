@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
@@ -58,8 +59,21 @@ class GlassScaffold extends StatelessWidget {
     this.title,
     this.actions = const [],
     this.background = const GlassBackground(),
+    this.showBottomBar = true,
+    this.maxWidth = readableWidth,
     required this.body,
   });
+
+  /// Content wider than this is hard to read; on tablets and sideways
+  /// phones the content stays this wide, in the middle.
+  static const readableWidth = 760.0;
+
+  /// Width of screens that lay out a grid on wide screens.
+  static const wideWidth = 1200.0;
+
+  /// Shown under every screen's body that allows it: the now-playing bar,
+  /// set by the app at start so this file need not know about playback.
+  static Widget Function()? bottomBar;
 
   final Widget? title;
   final List<Widget> actions;
@@ -67,6 +81,24 @@ class GlassScaffold extends StatelessWidget {
 
   /// Painted behind [body]; the app background unless a screen has its own.
   final Widget background;
+
+  /// Screens that play themselves leave [bottomBar] out.
+  final bool showBottomBar;
+
+  /// The widest the body (and bottom bar) gets; null to use the whole
+  /// screen, as the karaoke screen does.
+  final double? maxWidth;
+
+  Widget _limit(Widget child) {
+    final width = maxWidth;
+    if (width == null) return child;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width),
+        child: child,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +111,18 @@ class GlassScaffold extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           background,
-          SafeArea(child: body),
+          SafeArea(
+            child: _limit(
+              showBottomBar && bottomBar != null
+                  ? Column(
+                      children: [
+                        Expanded(child: body),
+                        bottomBar!(),
+                      ],
+                    )
+                  : body,
+            ),
+          ),
         ],
       ),
     );
@@ -200,3 +243,67 @@ Future<T?> showGlassSheet<T>({
     ),
   ),
 );
+
+/// Songs as a list on phones, and as a grid of columns about [cellWidth]
+/// wide where there is room, as on tablets and sideways phones. Rows in the
+/// grid are [rowHeight] tall, scaled with the system text size.
+class SongList extends StatelessWidget {
+  const SongList({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+    required this.rowHeight,
+    this.cellWidth = 400,
+    this.footer,
+  });
+
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final double rowHeight;
+  final double cellWidth;
+
+  /// Shown after the songs, across the whole width.
+  final Widget? footer;
+
+  static const _gap = 10.0;
+  static const _padding = EdgeInsets.fromLTRB(16, 8, 16, 24);
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns = ((box.maxWidth - 32 + _gap) / (cellWidth + _gap))
+            .floor()
+            .clamp(1, 4);
+        if (columns == 1) {
+          return ListView.separated(
+            padding: _padding,
+            itemCount: itemCount + (footer == null ? 0 : 1),
+            separatorBuilder: (_, _) => const SizedBox(height: _gap),
+            itemBuilder: (context, index) =>
+                index == itemCount ? footer! : itemBuilder(context, index),
+          );
+        }
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: _padding.copyWith(bottom: footer == null ? 24 : 8),
+              sliver: SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: _gap,
+                  crossAxisSpacing: _gap,
+                  mainAxisExtent: rowHeight * max(1.0, scale),
+                ),
+                itemCount: itemCount,
+                itemBuilder: itemBuilder,
+              ),
+            ),
+            if (footer != null) SliverToBoxAdapter(child: footer),
+          ],
+        );
+      },
+    );
+  }
+}

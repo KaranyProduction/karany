@@ -76,6 +76,21 @@ Hát lần lượt nhiều bài như ở quán karaoke (`lib/song_queue.dart`, `
 - Tên người hát (không bắt buộc): bảng thêm bài có các chip tên gần đây và nút ghi tên mới; không chọn thì bài vẫn được thêm ngay. Chạm vào một bài trong hàng đợi để ghi, đổi hoặc bỏ tên. Thẻ chuyển bài hiện "Mời <tên> lên hát".
 - Hết bài: thẻ "Bài tiếp theo" đếm ngược 5 giây, có nút "Hát luôn" và "Ở lại". Bài mở từ hàng đợi tự phát. Màn hình hát và màn hình video có nút ⏭ qua bài. Video YouTube dùng IFrame API để biết khi nào hết video; video bị chặn nhúng thì tự chuyển sang bài sau.
 
+## 7. Hát tiếp khi rời màn hình hát
+
+Bài đang hát sống trong `NowPlaying` (`lib/now_playing.dart`), không gắn với màn hình hát: bấm Back để đi chọn thêm bài thì nhạc vẫn phát và bài đang xử lý vẫn xử lý tiếp. Mở lại cùng bài (từ thanh đang phát, hàng đợi hay thư viện) thì tiếp tục đúng chỗ. Mở bài khác hoặc video karaoke thì bài cũ dừng, như ở quán.
+
+Thanh đang phát (`lib/now_playing_bar.dart`) nằm cuối mọi màn hình trừ màn hình hát và video: ảnh bìa, tên bài, thời gian hoặc trạng thái xử lý, vạch tiến độ, nút phát/dừng và nút tắt bài; chạm vào để quay lại màn hình hát. Hết bài khi đang ở màn hình khác, thanh đếm ngược "Bài tiếp theo sau N giây" rồi tự hát bài kế; nếu bài kế là video thì thanh mời chạm để phát.
+
+Khi app chạy nền, bài đang hát hiện trong thông báo phát nhạc của Android, trên màn hình khóa và nhận nút tai nghe (`lib/media_controls.dart`, thư viện `audio_service`): ảnh bìa, tên bài, người hát hoặc trạng thái xử lý, thanh tua, nút phát/dừng, qua bài (khi hàng đợi còn bài) và tắt. Dịch vụ nền loại phát nhạc giữ app chạy khi tắt màn hình. Lúc đang tách lời mà chưa hát, thông báo "Đang tạo karaoke" giữ app chạy; khi bắt đầu hát thì nó nhường cho thông báo phát nhạc, nên chỉ có một thông báo. Vuốt tắt app thì bài dừng. Video karaoke YouTube không phát nền được (trình phát nhúng của YouTube dừng khi app chạy nền).
+
+## 8. Xoay ngang và máy tính bảng
+
+- Màn hình hát xoay ngang (hoặc trên màn hình rộng) chia đôi: ảnh bìa, nguồn lời và điều khiển bên trái; lời hát bên phải, cỡ chữ theo chiều cao màn hình (22–48).
+- Thư viện và kết quả tìm YouTube xếp thành lưới nhiều cột khi đủ chỗ (`SongList` trong `lib/ui/glass.dart`); điện thoại xoay ngang có 2 cột.
+- Màn hình thấp (điện thoại xoay ngang): ô tìm trong thư viện nằm cạnh tiêu đề, ba nút thu thành một dòng; màn hình "Chuẩn bị karaoke" chia hai cột.
+- Các màn hình khác giới hạn bề ngang nội dung (760 điểm, lưới 1.200 điểm) và đặt giữa, để không bị kéo dãn trên máy tính bảng.
+
 ## Thiết kế kỹ thuật đề xuất
 
 Các model dưới đây là ứng viên cho prototype Android ARM64. Kết quả đo trên thiết bị thật sẽ quyết định checkpoint và cấu hình dùng cho MVP.

@@ -34,6 +34,10 @@ class SongCover extends ValueNotifier<ImageProvider?> {
   String? _attached;
   bool _disposed = false;
 
+  /// Where the shown cover is, for the media notification: the thumbnail
+  /// URL or the stored file. Null for a cover only held in memory.
+  Uri? artUri;
+
   /// True once the source has been looked at: a null [value] then means
   /// the song has no cover, rather than one still loading.
   bool settled = false;
@@ -71,7 +75,10 @@ class SongCover extends ValueNotifier<ImageProvider?> {
         if (bytes != null && bytes.isNotEmpty) cover = MemoryImage(bytes);
       }
       // The stored copy, if it came first, wins.
-      if (cover != null && value == null) _show(cover);
+      if (cover != null && value == null) {
+        if (urls.isNotEmpty) artUri = Uri.parse(urls.last);
+        _show(cover);
+      }
     } on Object {
       // No cover.
     } finally {
@@ -98,6 +105,7 @@ class SongCover extends ValueNotifier<ImageProvider?> {
         final old = File('${song.path}/$_oldCoverFile');
         if (await old.exists()) await old.delete();
       }
+      artUri = file.uri;
       _show(FileImage(file));
     } on Object {
       // Offline or no cover: whatever already shows stays.

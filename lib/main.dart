@@ -3,6 +3,8 @@ import 'package:file_picker/file_picker.dart';
 import 'about_screen.dart';
 import 'app_info.dart';
 import 'karaoke_screen.dart';
+import 'media_controls.dart';
+import 'now_playing_bar.dart';
 import 'queue_screen.dart';
 import 'song_queue.dart';
 import 'storage_screen.dart';
@@ -17,10 +19,14 @@ import 'package:flutter/services.dart';
 
 const _audio = MethodChannel('karaoke_anything/audio');
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Media notification, lock screen and headset controls.
+  await MediaControls.init();
   registerLicenses();
   SongQueue.instance.load();
+  // Every screen shows the song being sung, as music apps do.
+  GlassScaffold.bottomBar = () => const NowPlayingBar();
   runApp(const MyApp());
 }
 
@@ -74,6 +80,14 @@ class MusicLibrary extends StatefulWidget {
 class _MusicLibraryState extends State<MusicLibrary> {
   List<AudioTrack> _tracks = [];
   String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   String? _error;
   bool _scanning = false;
 
@@ -182,7 +196,30 @@ class _MusicLibraryState extends State<MusicLibrary> {
     }).toList();
     final text = Theme.of(context).textTheme;
 
+    // Sideways phones are short: the search sits beside the title and the
+    // actions shrink to one line, leaving room for the songs.
+    final short = MediaQuery.sizeOf(context).height < 560;
+    final searchField = TextField(
+      controller: _search,
+      onChanged: (value) => setState(() => _query = value),
+      decoration: InputDecoration(
+        prefixIcon: const Icon(Icons.search_rounded),
+        hintText: 'Tìm bài hát hoặc nghệ sĩ',
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Xóa',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () {
+                  _search.clear();
+                  setState(() => _query = '');
+                },
+              ),
+      ),
+    );
     return GlassScaffold(
+      // Songs fill a grid on tablets.
+      maxWidth: GlassScaffold.wideWidth,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -212,6 +249,14 @@ class _MusicLibraryState extends State<MusicLibrary> {
                     ],
                   ),
                 ),
+                if (short)
+                  Expanded(
+                    flex: 2,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: searchField,
+                    ),
+                  ),
                 IconButton(
                   onPressed: _scanning ? null : _scan,
                   tooltip: 'Quét lại',
@@ -229,12 +274,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: short ? 10 : 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
                 _Action(
+                  compact: short,
                   label: 'YouTube',
                   hint: 'Tìm hoặc dán link YouTube',
                   icon: Icons.smart_display_rounded,
@@ -242,6 +288,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                 ),
                 const SizedBox(width: 10),
                 _Action(
+                  compact: short,
                   label: 'Chọn file',
                   hint: 'Chọn file audio',
                   icon: Icons.folder_open_rounded,
@@ -249,6 +296,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                 ),
                 const SizedBox(width: 10),
                 _Action(
+                  compact: short,
                   label: 'Bộ nhớ',
                   hint: 'Bộ nhớ',
                   icon: Icons.storage_rounded,
@@ -262,16 +310,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
             ),
           ),
           const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: TextField(
-              onChanged: (value) => setState(() => _query = value),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search_rounded),
-                hintText: 'Tìm bài hát hoặc nghệ sĩ',
-              ),
+          if (!short) ...[
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: searchField,
             ),
-          ),
+          ],
           const SizedBox(height: 8),
           if (_scanning)
             const Padding(
@@ -309,18 +354,32 @@ class _MusicLibraryState extends State<MusicLibrary> {
             )
           else
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              child: SongList(
                 itemCount: matches.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                // Card padding and border around the 48 tall tile.
+                rowHeight: 76,
                 itemBuilder: (context, index) {
                   final track = matches[index];
                   return GlassCard(
                     radius: 20,
                     padding: const EdgeInsets.all(12),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (context) => TrackScreen(track: track),
+                    // With songs queued or playing, ask where this one goes.
+                    onTap: () => singOrQueue(
+                      context,
+                      track.queued,
+                      whenIdle: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (context) => TrackScreen(track: track),
+                        ),
+                      ),
+                      singNow: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (context) => KaraokeScreen(
+                            source: track.uri,
+                            title: track.displayTitle,
+                            artist: track.knownArtist,
+                          ),
+                        ),
                       ),
                     ),
                     child: Row(
@@ -375,6 +434,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
 /// A quick action on the library screen.
 class _Action extends StatelessWidget {
   const _Action({
+    this.compact = false,
     required this.label,
     required this.hint,
     required this.icon,
@@ -386,8 +446,20 @@ class _Action extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
 
+  /// Icon and label side by side, for short screens.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
+    final label = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        this.label,
+        maxLines: 1,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    );
+    final icon = Icon(this.icon, color: AppColors.orange, size: 26);
     return Expanded(
       child: Semantics(
         label: hint,
@@ -395,24 +467,23 @@ class _Action extends StatelessWidget {
         excludeSemantics: true,
         child: GlassCard(
           radius: 20,
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          onTap: onTap,
-          child: Column(
-            children: [
-              Icon(icon, color: AppColors.orange, size: 26),
-              const SizedBox(height: 6),
-              // Shrinks to fit rather than cutting the label off when the
-              // phone uses large system text.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
+          padding: EdgeInsets.symmetric(
+            vertical: compact ? 10 : 14,
+            horizontal: 8,
           ),
+          onTap: onTap,
+          // The label shrinks to fit rather than being cut off when the
+          // phone uses large system text.
+          child: compact
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    icon,
+                    const SizedBox(width: 8),
+                    Flexible(child: label),
+                  ],
+                )
+              : Column(children: [icon, const SizedBox(height: 6), label]),
         ),
       ),
     );
@@ -459,6 +530,88 @@ class _TrackScreenState extends State<TrackScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final details = [
+      Text(
+        widget.track.displayTitle,
+        textAlign: TextAlign.center,
+        style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        widget.track.subtitle,
+        textAlign: TextAlign.center,
+        style: text.bodyMedium?.copyWith(color: AppColors.muted),
+      ),
+    ];
+    final actions = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.icon(
+            onPressed: () async {
+              if (_previewing) await _audio.invokeMethod<void>('stop');
+              if (!context.mounted) return;
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => KaraokeScreen(
+                    source: widget.track.uri,
+                    title: widget.track.displayTitle,
+                    artist: widget.track.knownArtist,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.mic_rounded),
+            label: const Text('Tạo karaoke'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => addToQueue(context, widget.track.queued),
+            icon: const Icon(Icons.playlist_add_rounded),
+            label: const Text('Thêm vào hàng đợi'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _preview,
+            icon: Icon(
+              _previewing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+            ),
+            label: Text(_previewing ? 'Dừng nghe thử' : 'Nghe thử bản gốc'),
+          ),
+        ],
+      ),
+    );
+    final size = MediaQuery.sizeOf(context);
+    // Sideways phones: the song on the left, what to do on the right.
+    if (size.width > size.height && size.height < 560) {
+      return GlassScaffold(
+        title: const Text('Chuẩn bị karaoke'),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 64, 24, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const OrangeTile(
+                        icon: Icons.music_note_rounded,
+                        size: 96,
+                      ),
+                      const SizedBox(height: 16),
+                      ...details,
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(child: actions),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return GlassScaffold(
       title: const Text('Chuẩn bị karaoke'),
       body: ListView(
@@ -468,58 +621,9 @@ class _TrackScreenState extends State<TrackScreen> {
             child: OrangeTile(icon: Icons.music_note_rounded, size: 132),
           ),
           const SizedBox(height: 28),
-          Text(
-            widget.track.displayTitle,
-            textAlign: TextAlign.center,
-            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            widget.track.subtitle,
-            textAlign: TextAlign.center,
-            style: text.bodyMedium?.copyWith(color: AppColors.muted),
-          ),
+          ...details,
           const SizedBox(height: 32),
-          GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FilledButton.icon(
-                  onPressed: () async {
-                    if (_previewing) await _audio.invokeMethod<void>('stop');
-                    if (!context.mounted) return;
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => KaraokeScreen(
-                          source: widget.track.uri,
-                          title: widget.track.displayTitle,
-                          artist: widget.track.knownArtist,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.mic_rounded),
-                  label: const Text('Tạo karaoke'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => addToQueue(context, widget.track.queued),
-                  icon: const Icon(Icons.playlist_add_rounded),
-                  label: const Text('Thêm vào hàng đợi'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _preview,
-                  icon: Icon(
-                    _previewing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                  ),
-                  label: Text(
-                    _previewing ? 'Dừng nghe thử' : 'Nghe thử bản gốc',
-                  ),
-                ),
-              ],
-            ),
-          ),
+          actions,
         ],
       ),
     );

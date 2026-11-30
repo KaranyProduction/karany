@@ -376,6 +376,12 @@ Future<String> _sourceHash(String source) async {
 /// cancel button in a notification. The service sends `cancel` back here.
 const _service = MethodChannel('karaoke_anything/processing');
 
+/// The song being processed is now being sung: the media notification
+/// shows its status and keeps the app running from here on, so the
+/// processing notification goes. Later updates of it do nothing once it is
+/// gone; processing itself goes on.
+Future<void> hideProcessingNotification() => _notify('stop');
+
 Future<void> _notify(String method, [String? status]) async {
   try {
     await _service.invokeMethod<void>(method, {'status': status});

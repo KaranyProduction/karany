@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -5,6 +7,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'karaoke_engine.dart' show keepScreenOn;
 import 'karaoke_screen.dart';
+import 'now_playing.dart';
 import 'queue_screen.dart';
 import 'song_queue.dart';
 import 'ui/glass.dart';
@@ -57,26 +60,50 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
   WebViewController? _web;
   String? _error;
 
-  /// The video ended (or cannot play) and another song is queued.
-  bool _nextUp = false;
+  /// Seconds before the next queued song starts, once the video ended (or
+  /// cannot play); null otherwise.
+  int? _nextUp;
+  Timer? _countdown;
 
   void _onPlayer(JavaScriptMessage message) {
-    if (!mounted || SongQueue.instance.next == null) return;
+    if (!mounted || SongQueue.instance.next == null || _nextUp != null) return;
     if (message.message == 'ended' || message.message.startsWith('error')) {
-      setState(() => _nextUp = true);
+      setState(() => _nextUp = NowPlaying.nextUpSeconds);
+      _countdown = Timer.periodic(const Duration(seconds: 1), (_) {
+        final left = (_nextUp ?? 1) - 1;
+        if (left <= 0) {
+          _go();
+        } else {
+          setState(() => _nextUp = left);
+        }
+      });
     }
+  }
+
+  void _stay() {
+    _countdown?.cancel();
+    setState(() => _nextUp = null);
+  }
+
+  void _go() {
+    _countdown?.cancel();
+    playNextInQueue(context);
   }
 
   @override
   void initState() {
     super.initState();
     keepScreenOn(true);
+    // A video plays on its own: stop the karaoke song playing in the
+    // background, as opening any other song does.
+    NowPlaying.instance.close();
     _load();
   }
 
   @override
   void dispose() {
     keepScreenOn(false);
+    _countdown?.cancel();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -147,9 +174,9 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
     Widget withNextUp(Widget screen) => Stack(
       children: [
         Positioned.fill(child: screen),
-        if (_nextUp)
+        if (_nextUp != null)
           Positioned.fill(
-            child: NextUpCard(onStay: () => setState(() => _nextUp = false)),
+            child: NextUpCard(seconds: _nextUp!, onStay: _stay, onGo: _go),
           ),
       ],
     );
@@ -161,6 +188,7 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
     }
     final text = Theme.of(context).textTheme;
     return GlassScaffold(
+      showBottomBar: false,
       title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: const [SkipButton()],
       body: withNextUp(

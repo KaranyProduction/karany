@@ -13,7 +13,8 @@ import 'youtube_screen.dart';
 import 'youtube_video_screen.dart';
 
 /// Words added to the search to find other versions of a song.
-const searchHints = ['remix', 'cover', 'live'];
+/// "karaoke" finds karaoke videos, which play as they are.
+const searchHints = ['karaoke', 'remix', 'cover', 'live'];
 
 /// What to search YouTube for: [text] with [hint] added unless it already
 /// has that word.
@@ -160,21 +161,48 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
   bool _playsVideo(YoutubeResult result) =>
       isKaraokeVideo(result.title) && !_made.contains(result.id);
 
-  Future<void> _open(YoutubeResult result) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _playsVideo(result)
-            ? YoutubeVideoScreen(url: result.url, title: result.title)
-            : KaraokeScreen(source: result.url, title: result.title),
-      ),
-    );
-    _loadMade();
+  QueueItem _queued(YoutubeResult result) => QueueItem(
+    source: result.url,
+    title: result.title,
+    kind: _playsVideo(result) ? QueueKind.video : QueueKind.karaoke,
+  );
+
+  /// Sings [result], or with songs queued or playing, asks where it goes.
+  Future<void> _open(YoutubeResult result) => singOrQueue(
+    context,
+    _queued(result),
+    singNow: () async {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _playsVideo(result)
+              ? YoutubeVideoScreen(url: result.url, title: result.title)
+              : KaraokeScreen(source: result.url, title: result.title),
+        ),
+      );
+      _loadMade();
+    },
+  );
+
+  /// Clears the search to type a new one.
+  void _clear() {
+    _typing?.cancel();
+    _text.clear();
+    setState(() {
+      _search++;
+      _lastQuery = null;
+      _results = [];
+      _more = false;
+      _searching = false;
+      _error = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final copied = widget.copiedLink;
     return GlassScaffold(
+      // Results fill a grid on tablets.
+      maxWidth: GlassScaffold.wideWidth,
       title: const Text('YouTube'),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -191,10 +219,17 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
                 hintText: 'Tên bài hát hoặc link YouTube',
-                suffixIcon: IconButton(
-                  tooltip: 'Tìm',
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  onPressed: _submit,
+                // Typing searches by itself, so the field only needs a way
+                // to start over.
+                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _text,
+                  builder: (context, value, _) => value.text.isEmpty
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          tooltip: 'Xóa',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: _clear,
+                        ),
                 ),
               ),
             ),
@@ -290,36 +325,28 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
         ),
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: _results.length + (_more ? 1 : 0),
+    return SongList(
+      itemCount: _results.length,
+      // Thumbnail, two lines of title, details and a label, with padding.
+      rowHeight: 104,
+      cellWidth: 420,
+      footer: _more
+          ? const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : null,
       itemBuilder: (context, index) {
         if (index >= _results.length - 3) {
           WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
         }
-        if (index == _results.length) {
-          return const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
         final result = _results[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: _ResultTile(
-            result: result,
-            made: _made.contains(result.id),
-            video: _playsVideo(result),
-            onTap: () => _open(result),
-            onQueue: () => addToQueue(
-              context,
-              QueueItem(
-                source: result.url,
-                title: result.title,
-                kind: _playsVideo(result) ? QueueKind.video : QueueKind.karaoke,
-              ),
-            ),
-          ),
+        return _ResultTile(
+          result: result,
+          made: _made.contains(result.id),
+          video: _playsVideo(result),
+          onTap: () => _open(result),
+          onQueue: () => addToQueue(context, _queued(result)),
         );
       },
     );

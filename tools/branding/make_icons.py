@@ -66,6 +66,10 @@ def main():
         drawable.mkdir(exist_ok=True)
         splash = round(120 * scale)
         centered(mark, splash, 1.0).save(drawable / "splash_logo.png")
+        # Status bar icon for notifications: the glyph in white, 24 dp with
+        # 2 dp of padding, as Android asks.
+        status = round(24 * scale)
+        centered(mark, status, 20 / 24).save(drawable / "ic_stat_karany.png")
     # The glyph alone for the app, drawn on a gradient where a song has no
     # cover (lib/song_backdrop.dart).
     assets = HERE.parent.parent / "assets/images"

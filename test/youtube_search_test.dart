@@ -50,4 +50,18 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(searches, isEmpty);
   });
+
+  testWidgets('the clear button empties the search', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: YoutubeSearchScreen()));
+    expect(find.byTooltip('Xóa'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'the luong');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Xóa'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    expect(searches, isEmpty, reason: 'cleared before the pause ended');
+  });
 }

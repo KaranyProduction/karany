@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'karaoke_screen.dart';
+import 'now_playing.dart';
 import 'song_queue.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
@@ -15,6 +16,7 @@ Widget screenFor(QueueItem item) => item.kind == QueueKind.video
         source: item.source,
         title: item.title,
         artist: item.artist,
+        singer: item.singer,
         autoplay: true,
       );
 
@@ -30,13 +32,49 @@ void playNextInQueue(BuildContext context) {
 /// Asks whether [item] goes next or to the end of the queue, and adds it.
 /// Who sings it can be picked on the way, but never has to be.
 Future<void> addToQueue(BuildContext context, QueueItem item) async {
-  final choice = await showGlassSheet<(bool, String)>(
+  final choice = await showGlassSheet<(_Where, String)>(
     context: context,
     builder: (context) => _AddSheet(title: item.title),
   );
   if (choice == null || !context.mounted) return;
-  final (next, singer) = choice;
-  item = item.withSinger(singer);
+  final (where, singer) = choice;
+  _queue(context, item.withSinger(singer), next: where == _Where.next);
+}
+
+/// Whether songs are lined up or one is on: then picking a song asks what
+/// to do with it instead of replacing what is playing.
+bool get queueActive =>
+    SongQueue.instance.items.isNotEmpty || NowPlaying.instance.session != null;
+
+/// Plays [item] by [singNow] when nothing is queued or playing; otherwise
+/// asks whether to sing it now, next, or after the queue.
+///
+/// [whenIdle] replaces [singNow] when nothing is going on, for screens whose
+/// usual tap leads somewhere first.
+Future<void> singOrQueue(
+  BuildContext context,
+  QueueItem item, {
+  required VoidCallback singNow,
+  VoidCallback? whenIdle,
+}) async {
+  if (!queueActive) {
+    (whenIdle ?? singNow)();
+    return;
+  }
+  final choice = await showGlassSheet<(_Where, String)>(
+    context: context,
+    builder: (context) => _AddSheet(title: item.title, offerNow: true),
+  );
+  if (choice == null || !context.mounted) return;
+  final (where, singer) = choice;
+  if (where == _Where.now) {
+    singNow();
+  } else {
+    _queue(context, item.withSinger(singer), next: where == _Where.next);
+  }
+}
+
+void _queue(BuildContext context, QueueItem item, {required bool next}) {
   SongQueue.instance.add(item, next: next);
   final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
   messenger.showSnackBar(
@@ -57,11 +95,16 @@ Future<void> addToQueue(BuildContext context, QueueItem item) async {
   );
 }
 
-/// The add-to-queue sheet: optional singer, then where the song goes.
+/// Where a picked song goes.
+enum _Where { now, next, end }
+
+/// The add-to-queue sheet: optional singer, then where the song goes, with
+/// "sing now" first when [offerNow].
 class _AddSheet extends StatefulWidget {
-  const _AddSheet({required this.title});
+  const _AddSheet({required this.title, this.offerNow = false});
 
   final String title;
+  final bool offerNow;
 
   @override
   State<_AddSheet> createState() => _AddSheetState();
@@ -71,10 +114,11 @@ class _AddSheetState extends State<_AddSheet> {
   String _singer = '';
   bool _typing = false;
 
-  void _add(bool next) => Navigator.pop(context, (next, _singer.trim()));
+  void _pick(_Where where) => Navigator.pop(context, (where, _singer.trim()));
 
   @override
   Widget build(BuildContext context) {
+    final playing = NowPlaying.instance.session != null;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         8,
@@ -103,20 +147,28 @@ class _AddSheetState extends State<_AddSheet> {
               typing: _typing,
               onChanged: (name) => setState(() => _singer = name),
               onType: () => setState(() => _typing = true),
-              onSubmitted: () => _add(false),
+              onSubmitted: () => _pick(_Where.end),
             ),
           ),
           const SizedBox(height: 4),
-          ListTile(
-            leading: const Icon(Icons.playlist_add_rounded),
-            title: const Text('Thêm vào hàng đợi'),
-            onTap: () => _add(false),
-          ),
+          if (widget.offerNow)
+            ListTile(
+              leading: const Icon(Icons.mic_rounded, color: AppColors.orange),
+              title: const Text('Hát ngay'),
+              subtitle: playing ? const Text('Dừng bài đang hát') : null,
+              onTap: () => _pick(_Where.now),
+            ),
           ListTile(
             leading: const Icon(Icons.low_priority_rounded),
             title: const Text('Hát tiếp theo'),
             subtitle: const Text('Chen lên đầu hàng đợi'),
-            onTap: () => _add(true),
+            onTap: () => _pick(_Where.next),
+          ),
+          ListTile(
+            leading: const Icon(Icons.playlist_add_rounded),
+            title: const Text('Thêm vào hàng đợi'),
+            subtitle: const Text('Xếp cuối hàng đợi'),
+            onTap: () => _pick(_Where.end),
           ),
         ],
       ),
@@ -239,7 +291,10 @@ Future<void> editSinger(BuildContext context, QueueItem item) async {
 
 /// Skips to the next queued song; shown while the queue has one.
 class SkipButton extends StatelessWidget {
-  const SkipButton({super.key});
+  const SkipButton({super.key, this.onSkip});
+
+  /// What skipping does; by default the next song's screen replaces this.
+  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -250,53 +305,29 @@ class SkipButton extends StatelessWidget {
           : IconButton(
               tooltip: 'Qua bài',
               icon: const Icon(Icons.skip_next_rounded),
-              onPressed: () => playNextInQueue(context),
+              onPressed: onSkip ?? () => playNextInQueue(context),
             ),
     );
   }
 }
 
-/// Shown when a song ends and another is queued: names it and starts it
-/// after a short countdown, as karaoke rooms do.
-class NextUpCard extends StatefulWidget {
-  const NextUpCard({super.key, required this.onStay});
+/// Shown when a song ends and another is queued: names it and counts down
+/// [seconds] before it starts, as karaoke rooms do.
+class NextUpCard extends StatelessWidget {
+  const NextUpCard({
+    super.key,
+    required this.seconds,
+    required this.onStay,
+    required this.onGo,
+  });
+
+  final int seconds;
 
   /// The user chose to stay on this song.
   final VoidCallback onStay;
 
-  /// Seconds before the next song starts by itself.
-  static const seconds = 5;
-
-  @override
-  State<NextUpCard> createState() => _NextUpCardState();
-}
-
-class _NextUpCardState extends State<NextUpCard> {
-  int _left = NextUpCard.seconds;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_left <= 1) {
-        _go();
-      } else {
-        setState(() => _left--);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _go() {
-    _timer?.cancel();
-    playNextInQueue(context);
-  }
+  /// Start the next song now.
+  final VoidCallback onGo;
 
   @override
   Widget build(BuildContext context) {
@@ -337,7 +368,7 @@ class _NextUpCardState extends State<NextUpCard> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Bắt đầu sau $_left giây',
+                  'Bắt đầu sau $seconds giây',
                   style: text.bodyMedium?.copyWith(color: AppColors.muted),
                 ),
                 const SizedBox(height: 20),
@@ -345,15 +376,12 @@ class _NextUpCardState extends State<NextUpCard> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     OutlinedButton(
-                      onPressed: () {
-                        _timer?.cancel();
-                        widget.onStay();
-                      },
+                      onPressed: onStay,
                       child: const Text('Ở lại'),
                     ),
                     const SizedBox(width: 12),
                     FilledButton.icon(
-                      onPressed: _go,
+                      onPressed: onGo,
                       icon: const Icon(Icons.mic_rounded),
                       label: const Text('Hát luôn'),
                     ),

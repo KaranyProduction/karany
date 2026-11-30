@@ -1,36 +1,39 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:just_audio/just_audio.dart';
 
-import 'cancel.dart';
 import 'karaoke_engine.dart';
 import 'karaoke_line.dart';
 import 'live_song.dart';
 import 'lyrics_align.dart';
 import 'lyrics_screen.dart';
-import 'lyrics_search.dart';
 import 'lyrics_search_sheet.dart';
 import 'lyrics_store.dart';
+import 'now_playing.dart';
 import 'queue_screen.dart';
 import 'song_backdrop.dart';
-import 'song_queue.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
 import 'youtube.dart' show isYoutubeLink;
 import 'youtube_video_screen.dart';
 
+/// Sings a song. The song itself lives in [NowPlaying]: leaving this screen
+/// keeps it playing, and opening it again for the same song picks it up.
 class KaraokeScreen extends StatefulWidget {
   const KaraokeScreen({
     super.key,
     required this.source,
     required this.title,
     this.artist = '',
+    this.singer = '',
     this.autoplay = false,
   });
   final String source, title;
+
+  /// Who sings it, from the queue.
+  final String singer;
 
   /// The singer, when known, to search lyrics with.
   final String artist;
@@ -47,177 +50,82 @@ class KaraokeScreen extends StatefulWidget {
 const _lyricsHeight = 2 * 3 * 26 * 1.3 + 20 + 32 + 40;
 
 class _KaraokeState extends State<KaraokeScreen> {
-  final player = AudioPlayer();
-  late final cover = SongCover(widget.source);
-  String status = 'Đang chuẩn bị…';
-  String? error;
-  Directory? song;
-  List<TimedText> lyrics = [];
-  bool vocal = false, switching = false;
-  CancelToken? job;
-  LyricsSource? lyricsFrom;
-  bool lookingUp = false;
+  final now = NowPlaying.instance;
+  late KaraokeSession session;
+  StreamSubscription<String>? messages;
 
-  /// The song while it is still processed, sung from what is ready. It stays
-  /// the player's source after processing until the stems are switched.
-  LiveSong? live;
-
-  /// The song ended and another is queued: the next-up card shows.
-  bool nextUp = false;
-  StreamSubscription<ProcessingState>? ended;
-
-  /// Whether the song is being sung before processing finished.
-  bool get early => song == null && live != null;
-
-  void onLiveChanged() {
-    if (mounted) setState(() {});
-    if (live?.playable.value ?? false) startOnce();
-  }
-
-  bool started = false;
-
-  /// Plays once, for [KaraokeScreen.autoplay].
-  void startOnce() {
-    if (!widget.autoplay || started || !mounted) return;
-    started = true;
-    player.play();
-  }
-
-  void closeLive() {
-    final current = live;
-    if (current == null) return;
-    live = null;
-    current.playable.removeListener(onLiveChanged);
-    player.stop();
-    current.dispose();
-  }
-
-  /// What to search lyrics online with: "Title - Artist" when the artist is
-  /// known, which lyricsQueries() also tries part by part.
-  String get searchTitle => widget.artist.isEmpty
-      ? widget.title
-      : '${widget.title} - ${widget.artist}';
   @override
   void initState() {
     super.initState();
     keepScreenOn(true);
-    ended = player.processingStateStream.listen((state) {
-      if (state == ProcessingState.completed &&
-          SongQueue.instance.next != null &&
-          mounted) {
-        setState(() => nextUp = true);
-      }
-    });
-    prepare();
+    now.screenOpened();
+    bind(
+      now.open(
+        source: widget.source,
+        title: widget.title,
+        artist: widget.artist,
+        singer: widget.singer,
+        autoplay: widget.autoplay,
+      ),
+    );
+    now.addListener(onNowPlaying);
   }
 
-  Future<void> prepare() async {
-    closeLive();
-    final queue = SongQueue.instance;
-    queue.foregroundStarted(widget.source);
-    // The queue may already be preparing this song: take that over.
-    final current =
-        queue.adopt(widget.source) ?? SongJob(widget.source, widget.title);
-    final token = current.cancel;
-    void showStatus() {
-      if (mounted && !token.isCancelled) {
-        setState(() => status = current.status.value);
-      }
-    }
+  void bind(KaraokeSession next) {
+    messages?.cancel();
+    session = next;
+    messages = next.messages.stream.listen(say);
+  }
 
-    void takeLive() {
-      final song = current.live.value;
-      if (song == null || live == song || current.finished) return;
-      if (!mounted || token.isCancelled) return;
-      current.adopted = true;
-      song.playable.addListener(onLiveChanged);
-      setState(() => live = song);
-      player.setAudioSource(song.source).ignore();
+  /// Follows the queue: a new song shows here, a video opens its screen, and
+  /// a closed session leaves.
+  void onNowPlaying() {
+    if (!mounted) return;
+    // Only the screen on top follows; one being replaced or covered waits.
+    final onTop = ModalRoute.of(context)?.isCurrent ?? false;
+    final video = now.pendingVideo;
+    if (!onTop && (video != null || now.session == null)) return;
+    if (video != null) {
+      now.takeVideo();
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              YoutubeVideoScreen(url: video.source, title: video.title),
+        ),
+      );
+      return;
     }
-
-    current.adopted = true;
-    current.status.addListener(showStatus);
-    current.live.addListener(takeLive);
+    final current = now.session;
+    if (current == null) {
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() {
-      error = null;
-      job = token;
-      status = current.status.value;
+      if (current != session) bind(current);
     });
-    takeLive();
-    try {
-      final dir = await current.done;
-      if (!mounted) return;
-      final lines = await readLyrics(dir);
-      final from = await lyricsSource(dir);
-      if (!mounted) return;
-      // A live song keeps playing; it already holds the whole backing track.
-      if (live == null) await player.setFilePath('${dir.path}/music.m4a');
-      startOnce();
-      if (mounted) {
-        setState(() {
-          song = dir;
-          lyrics = lines;
-          lyricsFrom = from;
-        });
-        cover.attach(dir);
-        // Recognized lyrics are often wrong; look for the real ones once.
-        if (from == null) lookUpLyrics();
-      }
-    } catch (e) {
-      if (mounted) {
-        closeLive();
-        setState(() => error = e is StateError ? e.message : e.toString());
-      }
-    } finally {
-      current.status.removeListener(showStatus);
-      current.live.removeListener(takeLive);
-      queue.foregroundFinished();
-      if (mounted) setState(() => job = null);
-    }
+  }
+
+  @override
+  void dispose() {
+    now.removeListener(onNowPlaying);
+    now.screenClosed();
+    messages?.cancel();
+    keepScreenOn(false);
+    super.dispose();
   }
 
   void say(String message) =>
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
 
-  Future<void> reloadLyrics() async {
-    final lines = await readLyrics(song!);
-    final from = await lyricsSource(song!);
-    if (!mounted) return;
-    setState(() {
-      lyrics = lines;
-      lyricsFrom = from;
-    });
-  }
-
-  String describe(LyricsChoice choice) =>
-      'Đã dùng lời "${choice.match.track}" của ${choice.match.artist}'
-      '${choice.synced ? ' với mốc thời gian có sẵn' : ''}.';
-
-  Future<void> lookUpLyrics() async {
-    setState(() => lookingUp = true);
-    try {
-      final choice = await findLyricsOnline(
-        song!,
-        searchTitle,
-        player.duration,
-      );
-      await reloadLyrics();
-      if (choice != null && mounted) say(describe(choice));
-    } on Object {
-      // Offline or LRCLIB unreachable: keep recognized lyrics, retry later.
-    } finally {
-      if (mounted) setState(() => lookingUp = false);
-    }
-  }
-
   Future<void> pickOnline() async {
-    final recognized = await recognizedLyrics(song!);
+    final s = session;
+    final recognized = await recognizedLyrics(s.song!);
     if (!mounted) return;
     final picked = await pickLyricsOnline(
       context,
-      searchTitle,
-      player.duration,
+      s.searchTitle,
+      s.player.duration,
       recognized: recognized,
     );
     if (picked == null || !mounted) return;
@@ -244,40 +152,28 @@ class _KaraokeState extends State<KaraokeScreen> {
       );
       if (keep != true || !mounted) return;
     }
-    setState(() => lookingUp = true);
-    try {
-      final choice = await useLyrics(song!, match, player.duration);
-      await reloadLyrics();
-      if (mounted) say(describe(choice));
-    } finally {
-      if (mounted) setState(() => lookingUp = false);
-    }
-  }
-
-  Future<void> useRecognized() async {
-    await restoreRecognized(song!);
-    await reloadLyrics();
-    if (mounted) say('Đang dùng lời nhận dạng tự động.');
+    await s.useOnline(match);
   }
 
   /// Where the lyrics come from, with what the user can do about it.
   Widget lyricsBar(BuildContext context) {
-    final from = lyricsFrom;
+    final s = session;
+    final from = s.lyricsFrom;
     final style = Theme.of(context).textTheme.bodySmall;
     final (
       Widget icon,
       String label,
       List<Widget> actions,
     ) = switch (from?.kind) {
-      _ when early => (
+      _ when s.early => (
         const SizedBox.square(
           dimension: 16,
           child: CircularProgressIndicator(strokeWidth: 2),
         ),
-        status,
+        s.status,
         const <Widget>[],
       ),
-      _ when lookingUp => (
+      _ when s.lookingUp => (
         const SizedBox.square(
           dimension: 16,
           child: CircularProgressIndicator(strokeWidth: 2),
@@ -290,7 +186,7 @@ class _KaraokeState extends State<KaraokeScreen> {
         'Lời: ${from!.track} — ${from.artist}',
         [
           TextButton(onPressed: pickOnline, child: const Text('Đổi')),
-          TextButton(onPressed: useRecognized, child: const Text('Bỏ')),
+          TextButton(onPressed: s.useRecognized, child: const Text('Bỏ')),
         ],
       ),
       LyricsKind.pasted => (
@@ -322,54 +218,21 @@ class _KaraokeState extends State<KaraokeScreen> {
   }
 
   Future<void> editLyrics() async {
-    final dir = song!;
+    final s = session;
+    final dir = s.song!;
     final message = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => LyricsScreen(
           song: dir,
-          source: widget.source,
-          title: searchTitle,
-          length: player.duration,
+          source: s.source,
+          title: s.searchTitle,
+          length: s.player.duration,
         ),
       ),
     );
     if (message == null || !mounted) return;
-    await reloadLyrics();
+    await s.reloadLyrics();
     if (mounted) say(message);
-  }
-
-  Future<void> changeStem() async {
-    final position = player.position;
-    final playing = player.playing;
-    setState(() => switching = true);
-    try {
-      await player.pause();
-      await player.setFilePath(
-        '${song!.path}/${vocal ? 'music' : 'vocals'}.m4a',
-        initialPosition: position,
-      );
-      if (!mounted) return;
-      // The player now reads the stored tracks.
-      live?.playable.removeListener(onLiveChanged);
-      live?.dispose();
-      live = null;
-      setState(() => vocal = !vocal);
-      if (playing) player.play();
-    } finally {
-      if (mounted) setState(() => switching = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    // Leaving the screen stops processing; the next song would wait for it.
-    job?.cancel();
-    keepScreenOn(false);
-    ended?.cancel();
-    player.dispose();
-    live?.dispose();
-    cover.dispose();
-    super.dispose();
   }
 
   String clock(int ms) {
@@ -378,6 +241,7 @@ class _KaraokeState extends State<KaraokeScreen> {
   }
 
   Widget processing(BuildContext context) {
+    final s = session;
     final text = Theme.of(context).textTheme;
     return Center(
       child: Padding(
@@ -387,8 +251,8 @@ class _KaraokeState extends State<KaraokeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (error == null) ...[
-                CoverThumbnail(cover: cover, height: 112),
+              if (s.error == null) ...[
+                CoverThumbnail(cover: s.cover, height: 112),
                 const SizedBox(height: 20),
                 const SizedBox(
                   width: 160,
@@ -405,25 +269,22 @@ class _KaraokeState extends State<KaraokeScreen> {
                 ),
               const SizedBox(height: 20),
               Text(
-                error ?? status,
+                s.error ?? s.status,
                 textAlign: TextAlign.center,
                 style: text.titleMedium,
               ),
               const SizedBox(height: 20),
-              if (error != null)
+              if (s.error != null)
                 FilledButton.icon(
-                  onPressed: prepare,
+                  onPressed: s.prepare,
                   icon: const Icon(Icons.refresh_rounded),
                   label: const Text('Thử lại'),
                 )
-              else if (job != null)
+              else if (s.job != null)
                 OutlinedButton(
-                  onPressed: job!.isCancelled
-                      ? null
-                      : () {
-                          job!.cancel();
-                          setState(() => status = 'Đang dừng…');
-                        },
+                  // Stops the song altogether; leaving with Back instead
+                  // lets it process on.
+                  onPressed: s.job!.isCancelled ? null : now.close,
                   child: const Text('Hủy'),
                 ),
             ],
@@ -434,6 +295,8 @@ class _KaraokeState extends State<KaraokeScreen> {
   }
 
   Widget controls(BuildContext context) {
+    final s = session;
+    final player = s.player;
     return GlassCard(
       strong: true,
       radius: 28,
@@ -443,8 +306,8 @@ class _KaraokeState extends State<KaraokeScreen> {
         builder: (context, snapshot) {
           final ms = (snapshot.data ?? Duration.zero).inMilliseconds;
           final end = player.duration?.inMilliseconds ?? 0;
-          final ready = early ? live!.readyMs.value : end;
-          final reach = early ? max(0, ready - LiveSong.margin) : end;
+          final ready = s.early ? s.live!.readyMs.value : end;
+          final reach = s.early ? max(0, ready - LiveSong.margin) : end;
           final small = Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: AppColors.muted);
           return Column(
@@ -455,7 +318,7 @@ class _KaraokeState extends State<KaraokeScreen> {
                 max: end > 0 ? end.toDouble() : 1,
                 // While processing, only what is ready can be reached. The
                 // position stream rebuilds this often enough to follow it.
-                secondaryTrackValue: early
+                secondaryTrackValue: s.early
                     ? ready.clamp(0, end).toDouble()
                     : null,
                 onChanged: end > 0
@@ -479,74 +342,21 @@ class _KaraokeState extends State<KaraokeScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   _RoundAction(
-                    hint: vocal ? 'Chuyển sang nhạc nền' : 'Nghe giọng đã tách',
-                    label: vocal ? 'Giọng' : 'Beat',
-                    icon: vocal
+                    hint: s.vocal
+                        ? 'Chuyển sang nhạc nền'
+                        : 'Nghe giọng đã tách',
+                    label: s.vocal ? 'Giọng' : 'Beat',
+                    icon: s.vocal
                         ? Icons.record_voice_over_rounded
                         : Icons.music_note_rounded,
-                    onTap: switching || early ? null : changeStem,
+                    onTap: s.switching || s.early ? null : s.changeStem,
                   ),
-                  StreamBuilder<PlayerState>(
-                    stream: player.playerStateStream,
-                    builder: (context, state) {
-                      final done =
-                          state.data?.processingState ==
-                          ProcessingState.completed;
-                      final playing = player.playing && !done;
-                      // Caught up with processing, or loading.
-                      final waiting =
-                          playing &&
-                          (state.data?.processingState ==
-                                  ProcessingState.buffering ||
-                              state.data?.processingState ==
-                                  ProcessingState.loading);
-                      return Semantics(
-                        label: playing ? 'Tạm dừng' : 'Phát',
-                        button: true,
-                        excludeSemantics: true,
-                        child: SizedBox.square(
-                          dimension: 68,
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              shape: const CircleBorder(),
-                              padding: EdgeInsets.zero,
-                            ),
-                            onPressed: switching
-                                ? null
-                                : () async {
-                                    if (playing) {
-                                      await player.pause();
-                                    } else {
-                                      if (done) {
-                                        await player.seek(Duration.zero);
-                                      }
-                                      await player.play();
-                                    }
-                                  },
-                            child: waiting
-                                ? const SizedBox.square(
-                                    dimension: 28,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 3,
-                                      color: AppColors.onOrange,
-                                    ),
-                                  )
-                                : Icon(
-                                    playing
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    size: 36,
-                                  ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                  PlayButton(session: s, size: 68),
                   _RoundAction(
                     hint: 'Sửa lời bài hát',
                     label: 'Lời',
                     icon: Icons.lyrics_rounded,
-                    onTap: early ? null : editLyrics,
+                    onTap: s.early ? null : editLyrics,
                   ),
                 ],
               ),
@@ -557,25 +367,34 @@ class _KaraokeState extends State<KaraokeScreen> {
     );
   }
 
-  Widget lyricsView(BuildContext context) {
-    final current = live;
-    if (early && current != null) {
+  /// The lyrics, [fontSize] large (they shrink to fit long lines).
+  Widget lyricsView(BuildContext context, {double fontSize = 26}) {
+    final current = session.live;
+    if (session.early && current != null) {
       // Lines appear as they are recognized.
       return ValueListenableBuilder<List<TimedText>>(
         valueListenable: current.lines,
-        builder: (context, lines, _) => lyricsOf(context, lines),
+        builder: (context, lines, _) => lyricsOf(context, lines, fontSize),
       );
     }
-    return lyricsOf(context, lyrics);
+    return lyricsOf(context, session.lyrics, fontSize);
   }
 
-  Widget lyricsOf(BuildContext context, List<TimedText> lyrics) {
-    final style = Theme.of(context).textTheme.headlineSmall
-        ?.copyWith(fontSize: 26, fontWeight: FontWeight.w700, height: 1.3);
+  Widget lyricsOf(
+    BuildContext context,
+    List<TimedText> lyrics,
+    double fontSize,
+  ) {
+    final player = session.player;
+    final style = Theme.of(context).textTheme.headlineSmall?.copyWith(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w700,
+      height: 1.3,
+    );
     if (lyrics.isEmpty) {
       return Center(
         child: Text(
-          early ? 'Đang nhận diện lời…' : 'Chưa nhận diện được lời',
+          session.early ? 'Đang nhận diện lời…' : 'Chưa nhận diện được lời',
           style: style?.copyWith(color: AppColors.muted),
         ),
       );
@@ -588,84 +407,207 @@ class _KaraokeState extends State<KaraokeScreen> {
           lyrics: lyrics,
           ms: (snapshot.data ?? Duration.zero).inMilliseconds,
           position: () => player.position,
-          style: style ?? const TextStyle(fontSize: 26),
+          style: style ?? TextStyle(fontSize: fontSize),
         ),
+      ),
+    );
+  }
+
+  /// Where the lyrics come from, as a card.
+  Widget lyricsCard(BuildContext context) => GlassCard(
+    radius: 18,
+    padding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
+    // As tall with or without buttons, so it does not jump when processing
+    // ends.
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: lyricsBar(context),
+    ),
+  );
+
+  /// Upright phones: the lyrics card, cover and lyrics, then the controls.
+  Widget stacked(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Column(
+        children: [
+          lyricsCard(context),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                // The cover takes what the two lyric places leave, up to
+                // 200 tall; on short screens it is left out.
+                final room = box.maxHeight - _lyricsHeight;
+                final height = min(room - 24, 200.0);
+                return Column(
+                  children: [
+                    if (height >= 96) ...[
+                      const SizedBox(height: 24),
+                      CoverThumbnail(cover: session.cover, height: height),
+                    ],
+                    Expanded(child: lyricsView(context)),
+                  ],
+                );
+              },
+            ),
+          ),
+          controls(context),
+        ],
+      ),
+    );
+  }
+
+  /// Sideways phones and tablets: cover and controls on the left, the
+  /// lyrics large on the right, as karaoke screens show them.
+  Widget sideBySide(BuildContext context, BoxConstraints box) {
+    final panel = min(440.0, box.maxWidth * 0.4);
+    // Two places of three lines each, with the countdown and gaps, fill the
+    // height; the font follows, from phone to TV-like tablets.
+    final font = ((box.maxHeight - 120) / 7.8).clamp(22.0, 48.0);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: panel,
+            child: Column(
+              children: [
+                lyricsCard(context),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, area) {
+                      final height = min(
+                        area.maxHeight - 32,
+                        session.cover.wide ? (panel - 16) * 9 / 16 : panel - 48,
+                      );
+                      return height >= 72
+                          ? Center(
+                              child: CoverThumbnail(
+                                cover: session.cover,
+                                height: height,
+                              ),
+                            )
+                          : const SizedBox.shrink();
+                    },
+                  ),
+                ),
+                controls(context),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(child: lyricsView(context, fontSize: font)),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = session;
+    final countdown = now.countdown;
     return GlassScaffold(
-      title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      showBottomBar: false,
+      // Uses the whole screen, sideways too.
+      maxWidth: null,
+      title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: [
-        const SkipButton(),
+        SkipButton(onSkip: now.advance),
         // A karaoke video whose title does not say so: play it as it is.
-        if (isYoutubeLink(widget.source))
+        if (isYoutubeLink(s.source))
           IconButton(
             tooltip: 'Phát video gốc',
             icon: const Icon(Icons.smart_display_rounded),
-            onPressed: () => Navigator.of(context).pushReplacement(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    YoutubeVideoScreen(url: widget.source, title: widget.title),
-              ),
-            ),
+            // The video screen stops this song when it opens.
+            onPressed: () {
+              final source = s.source, title = s.title;
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute<void>(
+                  builder: (_) => YoutubeVideoScreen(url: source, title: title),
+                ),
+              );
+            },
           ),
       ],
-      background: SongBackdrop(cover: cover),
+      background: SongBackdrop(cover: s.cover),
       body: Stack(
         children: [
           Positioned.fill(
-            child: song == null && !(live?.playable.value ?? false)
+            child: !s.playable
                 ? processing(context)
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    child: Column(
-                      children: [
-                        GlassCard(
-                          radius: 18,
-                          padding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
-                          // As tall with or without buttons, so it does not jump
-                          // when processing ends.
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
-                            child: lyricsBar(context),
-                          ),
-                        ),
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, box) {
-                              // The cover takes what the two lyric places leave,
-                              // up to 200 tall; on short screens it is left out.
-                              final room = box.maxHeight - _lyricsHeight;
-                              final height = min(room - 24, 200.0);
-                              return Column(
-                                children: [
-                                  if (height >= 96) ...[
-                                    const SizedBox(height: 24),
-                                    CoverThumbnail(
-                                      cover: cover,
-                                      height: height,
-                                    ),
-                                  ],
-                                  Expanded(child: lyricsView(context)),
-                                ],
-                              );
-                            },
-                          ),
-                        ),
-                        controls(context),
-                      ],
-                    ),
+                : LayoutBuilder(
+                    builder: (context, box) =>
+                        box.maxWidth > box.maxHeight * 1.15 &&
+                            box.maxWidth >= 600
+                        ? sideBySide(context, box)
+                        : stacked(context),
                   ),
           ),
-          if (nextUp)
+          if (countdown != null)
             Positioned.fill(
-              child: NextUpCard(onStay: () => setState(() => nextUp = false)),
+              child: NextUpCard(
+                seconds: countdown,
+                onStay: now.stay,
+                onGo: now.advance,
+              ),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Play/pause for a session, with a spinner while it waits for processing.
+class PlayButton extends StatelessWidget {
+  const PlayButton({super.key, required this.session, required this.size});
+
+  final KaraokeSession session;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final player = session.player;
+    return StreamBuilder<PlayerState>(
+      stream: player.playerStateStream,
+      builder: (context, state) {
+        final done = state.data?.processingState == ProcessingState.completed;
+        final playing = player.playing && !done;
+        // Caught up with processing, or loading.
+        final waiting =
+            playing &&
+            (state.data?.processingState == ProcessingState.buffering ||
+                state.data?.processingState == ProcessingState.loading);
+        return Semantics(
+          label: playing ? 'Tạm dừng' : 'Phát',
+          button: true,
+          excludeSemantics: true,
+          child: SizedBox.square(
+            dimension: size,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                shape: const CircleBorder(),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: session.switching || !session.playable
+                  ? null
+                  : session.togglePlay,
+              child: waiting
+                  ? SizedBox.square(
+                      dimension: size * 0.4,
+                      child: const CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.onOrange,
+                      ),
+                    )
+                  : Icon(
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      size: size * 0.53,
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

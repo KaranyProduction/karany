@@ -14,7 +14,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
+import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -24,13 +26,19 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-class MainActivity : FlutterActivity() {
-    private val io = Executors.newSingleThreadExecutor()
-    private val youtube = Executors.newSingleThreadExecutor()
-    // Searching must not wait behind a download.
-    private val youtubeSearch = Executors.newSingleThreadExecutor()
-    private val covers = Executors.newSingleThreadExecutor()
-    private val youtubeCancelled = AtomicBoolean(false)
+/**
+ * The app's screen. It shares audio_service's Flutter engine, which outlives
+ * it: a song keeps playing (and processing) after the screen is closed, and
+ * Dart may still call these channels then. So the workers below belong to
+ * the process, not to one instance of this class, and the channels are set
+ * up again by each new instance.
+ */
+class MainActivity : AudioServiceActivity() {
+    private val io get() = Workers.io
+    private val youtube get() = Workers.youtube
+    private val youtubeSearch get() = Workers.youtubeSearch
+    private val covers get() = Workers.covers
+    private val youtubeCancelled get() = Workers.youtubeCancelled
     private var audioChannel: MethodChannel? = null
     private var sharedText: String? = null
     private var pendingPermission: MethodChannel.Result? = null
@@ -109,10 +117,10 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "start" -> {
                         askForNotifications()
-                        ProcessingService.start(this, status)
+                        ProcessingService.start(applicationContext, status)
                     }
                     "update" -> ProcessingService.update(status)
-                    "stop" -> ProcessingService.stop(this)
+                    "stop" -> ProcessingService.stop(applicationContext)
                     else -> return@setMethodCallHandler result.notImplemented()
                 }
                 result.success(null)
@@ -124,9 +132,14 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The engine may still be running from before this screen was closed;
+        // then Dart asked for shared text long ago and must be sent it.
+        val warm = FlutterEngineCache.getInstance().contains(AudioServicePlugin.getFlutterEngineId())
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) return
+        val text = sharedTextOf(intent)
         // Dart asks for this once it has started.
-        if (savedInstanceState == null) sharedText = sharedTextOf(intent)
+        if (warm && text != null) audioChannel?.invokeMethod("sharedText", text) else sharedText = text
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -467,16 +480,11 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        // The Dart work dies with this activity's engine.
-        ProcessingService.onCancel = null
-        ProcessingService.stop(this)
+        // Dart keeps running in the shared engine, so processing and its
+        // notification go on; only what belongs to this screen stops.
+        finishPreview()
         pendingPermission?.error("scan_failed", null, null)
         pendingPermission = null
-        io.shutdown()
-        youtubeCancelled.set(true)
-        youtube.shutdown()
-        youtubeSearch.shutdown()
-        covers.shutdown()
         audioChannel = null
         super.onDestroy()
     }
@@ -491,4 +499,14 @@ class MainActivity : FlutterActivity() {
         /** Stored covers are this wide: sharp as the karaoke screen's cover. */
         const val COVER_WIDTH = 640
     }
+}
+
+/** Background workers shared by every instance of [MainActivity]. */
+private object Workers {
+    val io = Executors.newSingleThreadExecutor()
+    val youtube = Executors.newSingleThreadExecutor()
+    // Searching must not wait behind a download.
+    val youtubeSearch = Executors.newSingleThreadExecutor()
+    val covers = Executors.newSingleThreadExecutor()
+    val youtubeCancelled = AtomicBoolean(false)
 }

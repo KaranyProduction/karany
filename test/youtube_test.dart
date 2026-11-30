@@ -42,6 +42,8 @@ void main() {
     expect(youtubeQuery('Thê Lương Remix', 'remix'), 'Thê Lương Remix');
     expect(youtubeQuery('thê lương', null), 'thê lương');
     expect(youtubeQuery('  ', 'live'), '');
+    expect(youtubeQuery('thê lương', 'karaoke'), 'thê lương karaoke');
+    expect(searchHints, contains('karaoke'));
   });
 
   test('shows view counts the Vietnamese way', () {

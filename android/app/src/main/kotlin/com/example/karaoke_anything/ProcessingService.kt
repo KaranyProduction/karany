@@ -74,7 +74,7 @@ class ProcessingService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         builder
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_karany)
             .setContentTitle(getString(R.string.processing_title))
             .setContentText(status)
             .setContentIntent(open)

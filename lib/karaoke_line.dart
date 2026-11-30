@@ -12,11 +12,20 @@ class KaraokeLine extends StatefulWidget {
     required this.line,
     required this.position,
     this.style,
+    this.sungColor,
+    this.dim = 1,
   });
 
   final TimedText line;
   final Duration Function() position;
   final TextStyle? style;
+
+  /// The fill colour; the theme's primary by default.
+  final Color? sungColor;
+
+  /// How strongly the not yet sung text shows, 0 to 1. A colour, not an
+  /// opacity layer, which would cost the GPU a pass of its own.
+  final double dim;
 
   @override
   State<KaraokeLine> createState() => _KaraokeLineState();
@@ -28,12 +37,26 @@ const _maxFillMs = 900;
 
 class _KaraokeLineState extends State<KaraokeLine>
     with SingleTickerProviderStateMixin {
-  // Redraws only when the position moved, so a paused song costs nothing.
+  // Rebuilds only when what is drawn changes: while a syllable fills in,
+  // not for a paused song, a line waiting its turn or one already sung.
   late final Ticker _ticker = createTicker((_) {
-    final ms = widget.position().inMilliseconds;
-    if (mounted && ms != _shownMs) setState(() => _shownMs = ms);
+    if (!mounted) return;
+    final key = _drawn(widget.position().inMilliseconds);
+    if (key != _shown) setState(() => _shown = key);
   })..start();
-  int _shownMs = -1;
+  (int, double)? _shown;
+
+  /// What [build] draws at [ms]: how many syllables are fully sung, and how
+  /// far the next one is, in steps fine enough not to show.
+  (int, double) _drawn(int ms) {
+    var full = 0;
+    while (full < _starts.length && _filled(full, ms) >= 1) {
+      full++;
+    }
+    final part = full < _starts.length ? _filled(full, ms) : 0.0;
+    return (full, (part * 200).roundToDouble() / 200);
+  }
+
   late List<String> _spans;
   late List<int> _starts;
 
@@ -89,8 +112,8 @@ class _KaraokeLineState extends State<KaraokeLine>
                 text: _spans[k],
                 style: style,
                 filled: _filled(k, ms),
-                sung: scheme.primary,
-                waiting: scheme.onSurface,
+                sung: widget.sungColor ?? scheme.primary,
+                waiting: scheme.onSurface.withValues(alpha: widget.dim),
               ),
             ),
         ],
@@ -116,6 +139,10 @@ class _Syllable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Whole syllables are plain text; only the one filling in needs a mask,
+    // which costs a layer of its own on the GPU.
+    if (filled <= 0) return Text(text, style: style.copyWith(color: waiting));
+    if (filled >= 1) return Text(text, style: style.copyWith(color: sung));
     // Paints the sung part from the left in one colour, the rest in another.
     return ShaderMask(
       blendMode: BlendMode.srcIn,
@@ -140,9 +167,13 @@ class KaraokeLyrics extends StatelessWidget {
     required this.position,
     required this.style,
     this.lines = 3,
+    this.sungColor,
   });
 
   final List<TimedText> lyrics;
+
+  /// The fill colour of each line, as in duets; the theme's by default.
+  final Color? Function(TimedText)? sungColor;
 
   /// Playback position used to pick lines; [position] drives the fill.
   final int ms;
@@ -191,6 +222,7 @@ class KaraokeLyrics extends StatelessWidget {
                     line: lyrics[index],
                     waiting: index != current || ms < lyrics[index].start,
                     position: position,
+                    sungColor: sungColor?.call(lyrics[index]),
                     style: style.copyWith(
                       fontSize: _fit(
                         lyrics[index].text,
@@ -218,6 +250,15 @@ class KaraokeLyrics extends StatelessWidget {
   /// The largest font, from [size] down to [minFont], that fits [text] in
   /// [lines] lines of [width].
   double _fit(String text, double width, double size) {
+    final key = (text, width, size, style.fontWeight, style.height, lines);
+    return _fits[key] ??= _measureFit(text, width, size);
+  }
+
+  /// Fitted font sizes: lyrics rebuild several times a second, and text
+  /// layout is the costly part of it.
+  static final _fits = _LruCache<Object, double>(64);
+
+  double _measureFit(String text, double width, double size) {
     for (var font = size; font > minFont; font -= 2) {
       final painter = TextPainter(
         text: TextSpan(
@@ -241,9 +282,11 @@ class _Place extends StatelessWidget {
     required this.waiting,
     required this.position,
     required this.style,
+    this.sungColor,
   });
 
   final TimedText line;
+  final Color? sungColor;
 
   /// Not yet sung: dimmed.
   final bool waiting;
@@ -252,12 +295,18 @@ class _Place extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      opacity: waiting ? 0.55 : 1,
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: waiting ? 0.55 : 1),
       duration: const Duration(milliseconds: 200),
       // Always drawn the same way, so a line does not rewrap when it starts:
       // before its first syllable nothing is filled in yet.
-      child: KaraokeLine(line: line, position: position, style: style),
+      builder: (context, dim, _) => KaraokeLine(
+        line: line,
+        position: position,
+        style: style,
+        sungColor: sungColor,
+        dim: dim,
+      ),
     );
   }
 }
@@ -291,5 +340,46 @@ class _Countdown extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Where to jump to skip a long instrumental stretch: the intro, or a
+/// break between verses (remixes often have long drops). Lands [lead] ms
+/// before the next line, where the countdown dots show. Null unless at
+/// [ms] no line is being sung, the break is at least [minGap] ms long and
+/// over [minLeft] ms of it remain.
+({int target, bool intro})? skipTarget(
+  List<TimedText> lines,
+  int ms, {
+  int minGap = 10000,
+  int lead = 3000,
+  int minLeft = 6000,
+}) {
+  final next = lines.indexWhere((l) => l.start > ms);
+  if (next < 0) return null;
+  final breakStart = next == 0 ? 0 : lines[next - 1].end;
+  if (ms < breakStart) return null;
+  final start = lines[next].start;
+  if (start - breakStart < minGap || start - ms < minLeft) return null;
+  return (target: start - lead, intro: next == 0);
+}
+
+/// A small map that forgets the least recently used entries.
+class _LruCache<K, V> {
+  _LruCache(this.capacity);
+
+  final int capacity;
+  final _map = <K, V>{};
+
+  V? operator [](K key) {
+    final value = _map.remove(key);
+    if (value != null) _map[key] = value;
+    return value;
+  }
+
+  void operator []=(K key, V value) {
+    _map.remove(key);
+    _map[key] = value;
+    if (_map.length > capacity) _map.remove(_map.keys.first);
   }
 }

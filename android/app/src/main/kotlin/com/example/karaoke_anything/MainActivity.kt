@@ -184,19 +184,23 @@ class MainActivity : AudioServiceActivity() {
                         runOnUiThread { result.error(code, error.cause?.message, null) }
                     }
                 }
-                "download" -> {
+                "download", "downloadVideo" -> {
                     val directory = File(call.argument<String>("directory").orEmpty())
+                    val maxHeight = call.argument<Int>("maxHeight") ?: 480
+                    val video = call.method == "downloadVideo"
                     youtubeCancelled.set(false)
                     youtube.execute {
                         try {
-                            val file = YoutubeAudio.download(
-                                url,
-                                directory,
-                                progress = { fraction ->
-                                    runOnUiThread { channel.invokeMethod("progress", fraction) }
-                                },
-                                cancelled = youtubeCancelled::get
-                            )
+                            val progress = { fraction: Double ->
+                                runOnUiThread { channel.invokeMethod("progress", fraction) }
+                            }
+                            val file = if (video) {
+                                YoutubeAudio.downloadVideo(
+                                    url, directory, maxHeight, progress, youtubeCancelled::get
+                                )
+                            } else {
+                                YoutubeAudio.download(url, directory, progress, youtubeCancelled::get)
+                            }
                             runOnUiThread { result.success(file.path) }
                         } catch (_: YoutubeCancelled) {
                             runOnUiThread { result.error("cancelled", null, null) }

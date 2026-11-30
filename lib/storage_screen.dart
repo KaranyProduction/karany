@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'karaoke_screen.dart';
 import 'song_cache.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
@@ -147,10 +148,28 @@ class _StorageScreenState extends State<StorageScreen> {
                     child: GlassCard(
                       radius: 20,
                       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                      // YouTube songs open from here, offline too, as
+                      // search needs the network. Audio files open from
+                      // the library.
+                      onTap: switch (cachedSource(song)) {
+                        final source? => () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => KaraokeScreen(
+                              source: source.url,
+                              title: song.title,
+                              video: source.video,
+                              autoplay: true,
+                            ),
+                          ),
+                        ),
+                        null => null,
+                      },
                       child: Row(
                         children: [
-                          const OrangeTile(
-                            icon: Icons.music_note_rounded,
+                          OrangeTile(
+                            icon: cachedSource(song)?.video ?? false
+                                ? Icons.smart_display_rounded
+                                : Icons.music_note_rounded,
                             size: 40,
                           ),
                           const SizedBox(width: 12),

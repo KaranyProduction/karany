@@ -10,6 +10,9 @@ abstract final class AppColors {
   static const text = Color(0xFFF7F1EC);
   static const muted = Color(0xFFB3A398);
 
+  /// The other singer's lines in a duet.
+  static const partner = Color(0xFF5AB8FF);
+
   /// Fill and edge of glass surfaces.
   static const glass = Color(0x14FFFFFF);
   static const glassStrong = Color(0x1FFFFFFF);

@@ -136,6 +136,10 @@ Future<void> _convert(List<String> args, CancelToken cancel) async {
   }
 }
 
+/// Runs FFmpeg with [args] for work outside processing, such as duet mixes.
+Future<void> runFfmpeg(List<String> args, [CancelToken? cancel]) =>
+    _convert(args, cancel ?? CancelToken());
+
 /// "XIN CHÀO VIỆT NAM" (Zipformer writes capitals) as "Xin chào việt nam".
 String sentenceCase(String text) {
   final lower = text.toLowerCase();
@@ -464,7 +468,88 @@ Future<Directory> prepareSong(
   void Function(String) status, {
   CancelToken? cancel,
   void Function(LiveSong)? onLive,
-}) {
+}) => _queued(
+  status,
+  cancel,
+  (token) => _prepare(source, title, status, token, onLive),
+);
+
+/// The folder of a YouTube karaoke video downloaded for offline singing.
+Future<Directory> karaokeVideoFolder(String url) async => Directory(
+  '${(await cacheRoot()).path}/${cachePrefix}ytv-${await youtubeId(url)}',
+);
+
+/// Downloads YouTube karaoke video [url] to sing it with the key changed
+/// and offline: its picture (at most 480 tall, the lyrics on it) and its
+/// sound, without separating or recognizing anything, since the video is
+/// already karaoke. Returns the song's folder, with `video.*` and `audio.*`.
+Future<Directory> prepareKaraokeVideo(
+  String url,
+  String title,
+  void Function(String) status, {
+  CancelToken? cancel,
+}) => _queued(status, cancel, (token) async {
+  final cached = await karaokeVideoFolder(url);
+  if (await cached.exists()) {
+    await touchSong(cached, title);
+    return cached;
+  }
+  Directory? work = await (await cacheRoot()).createTemp('video-');
+  await _notify('start', 'Đang tải video karaoke…');
+  void report(String text) {
+    status(text);
+    if (!token.isCancelled) _notify('update', text);
+  }
+
+  try {
+    // The picture is most of the size, so most of the progress.
+    await downloadYoutubeVideo(
+      url,
+      work,
+      token,
+      (f) => report(_percent('Đang tải video karaoke…', f * 0.8)),
+    );
+    final audio = await downloadYoutubeAudio(
+      url,
+      work,
+      token,
+      (f) => report(_percent('Đang tải video karaoke…', 0.8 + f * 0.2)),
+    );
+    final name = audio.split('/').last;
+    await File(audio).rename('${work.path}/audio.${name.split('.').last}');
+    token.check();
+    await writeSongMeta(work, title);
+    await work.rename(cached.path);
+    work = null;
+    await enforceCacheLimit(keep: cached);
+    return cached;
+  } on Object {
+    token.check();
+    rethrow;
+  } finally {
+    await _notify('stop');
+    if (work != null && await work.exists()) await work.delete(recursive: true);
+  }
+});
+
+/// The first file in [song] named [name] with any extension, or null.
+Future<File?> songFile(Directory song, String name) async {
+  await for (final entity in song.list()) {
+    if (entity is File && entity.path.split('/').last.startsWith('$name.')) {
+      return entity;
+    }
+  }
+  return null;
+}
+
+/// Runs [work] after the song before it stops: songs are processed one at
+/// a time, and the processing notification's cancel button stops the
+/// current one.
+Future<Directory> _queued(
+  void Function(String) status,
+  CancelToken? cancel,
+  Future<Directory> Function(CancelToken) work,
+) {
   final token = cancel ?? CancelToken();
   if (!_listening) {
     _listening = true;
@@ -479,7 +564,7 @@ Future<Directory> prepareSong(
     token.check();
     _current = token;
     try {
-      return await _prepare(source, title, status, token, onLive);
+      return await work(token);
     } finally {
       _current = null;
     }

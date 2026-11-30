@@ -7,6 +7,7 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import org.schabi.newpipe.extractor.Image
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
@@ -34,6 +35,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream
 
 /** A failure Dart shows to the user; [code] picks the message. */
 class YoutubeException(val code: String, cause: Throwable? = null) : Exception(code, cause)
@@ -177,7 +179,50 @@ object YoutubeAudio {
     ): File {
         val stream = bestAudio(load(url))
         val target = File(directory, "youtube.${stream.format?.suffix ?: "audio"}")
-        val total = stream.itagItem?.contentLength?.takeIf { it > 0 }
+        return save(stream.content, stream.itagItem?.contentLength, target, progress, cancelled)
+    }
+
+    /**
+     * Downloads the video track alone (YouTube keeps sound in a separate
+     * stream above 360p) at the largest height up to [maxHeight], H.264 in
+     * MP4 when there is one, which every phone decodes in hardware.
+     */
+    fun downloadVideo(
+        url: String,
+        directory: File,
+        maxHeight: Int,
+        progress: (Double) -> Unit,
+        cancelled: () -> Boolean
+    ): File {
+        val stream = bestVideo(load(url), maxHeight)
+        val target = File(directory, "video.${stream.format?.suffix ?: "mp4"}")
+        return save(stream.content, stream.itagItem?.contentLength, target, progress, cancelled)
+    }
+
+    private fun bestVideo(info: StreamInfo, maxHeight: Int): VideoStream {
+        val candidates = info.videoOnlyStreams.filter {
+            it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height > 0
+        }
+        fun rank(it: VideoStream) = Triple(
+            it.height <= maxHeight,
+            // Taller within the limit, else the smallest above it.
+            if (it.height <= maxHeight) it.height else -it.height,
+            it.format == MediaFormat.MPEG_4
+        )
+        return candidates.maxWithOrNull(
+            compareBy<VideoStream>({ rank(it).first }, { rank(it).second }, { rank(it).third }, { -it.fps })
+        ) ?: throw YoutubeException("no_video")
+    }
+
+    /** Downloads [content] into [target] in parts; [length] when known. */
+    private fun save(
+        content: String,
+        length: Long?,
+        target: File,
+        progress: (Double) -> Unit,
+        cancelled: () -> Boolean
+    ): File {
+        val total = length?.takeIf { it > 0 }
         RandomAccessFile(target, "rw").use { out ->
             out.setLength(0)
             var position = 0L
@@ -185,7 +230,7 @@ object YoutubeAudio {
             while (total == null || position < total) {
                 if (cancelled()) throw YoutubeCancelled()
                 val end = position + CHUNK - 1
-                val read = fetchChunk(stream.content, position, end, request++, out, cancelled)
+                val read = fetchChunk(content, position, end, request++, out, cancelled)
                 position += read
                 if (total != null) progress(position.toDouble() / total)
                 // Without a known length, a short part means the stream ended.

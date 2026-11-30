@@ -171,6 +171,7 @@ String _message(PlatformException error) => switch (error.code) {
         'hoặc đổi mạng.',
   'unavailable' => 'Video không còn hoặc không xem được.',
   'no_audio' => 'Không tìm thấy luồng audio của video.',
+  'no_video' => 'Không tìm thấy luồng hình của video.',
   'forbidden' =>
     'YouTube từ chối tải audio. Có thể cần cập nhật NewPipeExtractor.',
   'network' => 'Lỗi mạng khi tải từ YouTube. Kiểm tra kết nối rồi thử lại.',
@@ -202,7 +203,28 @@ Future<String> downloadYoutubeAudio(
   Directory directory,
   CancelToken cancel,
   void Function(double) progress,
-) async {
+) => _download('download', url, directory, cancel, progress);
+
+/// Downloads the video's picture alone, at most [maxHeight] tall, into
+/// [directory] and returns the file path.
+Future<String> downloadYoutubeVideo(
+  String url,
+  Directory directory,
+  CancelToken cancel,
+  void Function(double) progress, {
+  int maxHeight = 480,
+}) => _download('downloadVideo', url, directory, cancel, progress, {
+  'maxHeight': maxHeight,
+});
+
+Future<String> _download(
+  String method,
+  String url,
+  Directory directory,
+  CancelToken cancel,
+  void Function(double) progress, [
+  Map<String, Object?> extra = const {},
+]) async {
   cancel.check();
   _channel.setMethodCallHandler((call) async {
     if (call.method == 'progress') progress((call.arguments as num).toDouble());
@@ -211,9 +233,10 @@ Future<String> downloadYoutubeAudio(
     () => _channel.invokeMethod<void>('cancel').ignore(),
   );
   try {
-    return await _call<String>('download', {
+    return await _call<String>(method, {
       'url': url,
       'directory': directory.path,
+      ...extra,
     });
   } finally {
     unlisten();

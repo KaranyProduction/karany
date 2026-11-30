@@ -31,35 +31,42 @@ class NowPlayingBar extends StatelessWidget {
         if (now.screens > 0 || (session == null && video == null)) {
           return const SizedBox.shrink();
         }
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: GlassCard(
-            strong: true,
-            radius: 20,
-            padding: EdgeInsets.zero,
-            onTap: () => _open(context, session, video),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (session != null && session.playable)
-                  _Progress(session: session),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
-                  child: Row(
-                    children: [
-                      if (session != null)
-                        CoverThumbnail(cover: session.cover, height: 44)
-                      else
-                        const OrangeTile(icon: Icons.smart_display_rounded),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Details(session: session, video: video),
-                      ),
-                      ..._actions(context, session, video),
-                    ],
+        // Its time and progress update several times a second.
+        return RepaintBoundary(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: GlassCard(
+              strong: true,
+              radius: 20,
+              padding: EdgeInsets.zero,
+              onTap: () => _open(context, session, video),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+                    child: Row(
+                      children: [
+                        if (session != null)
+                          CoverThumbnail(cover: session.cover, height: 44)
+                        else
+                          const OrangeTile(icon: Icons.smart_display_rounded),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _Details(session: session, video: video),
+                        ),
+                        ..._actions(context, session, video),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  // Inside the card's rounded edge, not across it.
+                  if (session != null && session.playable)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                      child: _Progress(session: session),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -212,13 +219,11 @@ class _Progress extends StatelessWidget {
       builder: (context, position) {
         final length = player.duration?.inMilliseconds ?? 0;
         final at = (position.data ?? Duration.zero).inMilliseconds;
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          child: LinearProgressIndicator(
-            value: length > 0 ? (at / length).clamp(0.0, 1.0) : 0,
-            minHeight: 2,
-            backgroundColor: Colors.transparent,
-          ),
+        return LinearProgressIndicator(
+          value: length > 0 ? (at / length).clamp(0.0, 1.0) : 0,
+          minHeight: 3,
+          borderRadius: BorderRadius.circular(2),
+          backgroundColor: AppColors.edge,
         );
       },
     );

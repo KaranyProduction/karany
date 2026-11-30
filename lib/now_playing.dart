@@ -7,6 +7,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'cancel.dart';
+import 'duet.dart';
+import 'karaoke_engine.dart' show prepareKaraokeVideo, songFile;
 import 'live_song.dart';
 import 'lyrics_align.dart';
 import 'lyrics_search.dart';
@@ -24,6 +26,8 @@ class KaraokeSession extends ChangeNotifier {
     this.artist = '',
     this.singer = '',
     this.autoplay = false,
+    this.video = false,
+    this.initialTone = 0,
   }) : cover = SongCover(source) {
     _ended = player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) NowPlaying.instance._songEnded();
@@ -38,6 +42,17 @@ class KaraokeSession extends ChangeNotifier {
 
   /// Who sings it, when the queue said; empty otherwise.
   final String singer;
+
+  /// A YouTube karaoke video sung offline with its own lyrics on screen:
+  /// downloaded picture and sound, nothing separated or recognized.
+  final bool video;
+
+  /// The key to start in, as when changing it is what asked for the
+  /// download.
+  final int initialTone;
+
+  /// The downloaded picture, for [video] sessions once ready.
+  File? videoFile;
 
   /// Start playing as soon as the song can be sung, as queued songs do.
   final bool autoplay;
@@ -167,6 +182,7 @@ class KaraokeSession extends ChangeNotifier {
   }
 
   Future<void> prepare() async {
+    if (video) return _prepareVideo();
     _closeLive();
     final queue = SongQueue.instance;
     queue.foregroundStarted(source);
@@ -231,6 +247,47 @@ class KaraokeSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _prepareVideo() async {
+    final token = CancelToken();
+    error = null;
+    job = token;
+    status = 'Đang tải video karaoke…';
+    _changed();
+    try {
+      final dir = await prepareKaraokeVideo(source, title, (text) {
+        if (!token.isCancelled) {
+          status = text;
+          _changed();
+        }
+      }, cancel: token);
+      if (_disposed) return;
+      final audio = await songFile(dir, 'audio');
+      final picture = await songFile(dir, 'video');
+      if (audio == null || picture == null) {
+        throw StateError(
+          'Bản tải về bị thiếu, hãy xoá trong Bộ nhớ rồi tải lại.',
+        );
+      }
+      await player.setFilePath(audio.path);
+      if (_disposed) return;
+      videoFile = picture;
+      song = dir;
+      _changed();
+      cover.attach(dir);
+      await _restoreSettings(dir);
+      if (initialTone != 0 && tone == 0) await setTone(initialTone);
+      _startOnce();
+    } catch (e) {
+      if (!_disposed) {
+        error = e is StateError ? e.message : e.toString();
+        _changed();
+      }
+    } finally {
+      job = null;
+      _changed();
+    }
+  }
+
   /// Stops processing.
   void cancel() {
     job?.cancel();
@@ -245,6 +302,9 @@ class KaraokeSession extends ChangeNotifier {
     lyrics = lines;
     lyricsFrom = from;
     _changed();
+    // New lines: work out their voices and mute the right parts again.
+    final me = duetMe;
+    if (me != null) singDuet(me).ignore();
   }
 
   static String describe(LyricsChoice choice) =>
@@ -290,29 +350,122 @@ class KaraokeSession extends ChangeNotifier {
     _say('Đang dùng lời nhận dạng tự động.');
   }
 
-  /// Switches between the backing track and the separated vocal.
-  Future<void> changeStem() async {
+  /// Plays [path] from where the current track is, as it was playing.
+  Future<void> _switchTo(String path) async {
     final position = player.position;
     final playing = player.playing;
     switching = true;
     _changed();
     try {
       await player.pause();
-      await player.setFilePath(
-        '${song!.path}/${vocal ? 'music' : 'vocals'}.m4a',
-        initialPosition: position,
-      );
+      await player.setFilePath(path, initialPosition: position);
       if (_disposed) return;
       // The player now reads the stored tracks.
       live?.playable.removeListener(_onLiveChanged);
       live?.dispose();
       live = null;
-      vocal = !vocal;
       if (playing) player.play();
     } finally {
       switching = false;
       _changed();
     }
+  }
+
+  /// Switches between the backing track and the separated vocal.
+  Future<void> changeStem() async {
+    final next = !vocal || duetMe != null ? 'vocals' : 'music';
+    await _switchTo('${song!.path}/$next.m4a');
+    vocal = next == 'vocals';
+    duetMe = null;
+    _changed();
+  }
+
+  /// Plays the backing track alone, the usual karaoke.
+  Future<void> playBacking() async {
+    if (!vocal && duetMe == null) return;
+    await _switchTo('${song!.path}/music.m4a');
+    vocal = false;
+    duetMe = null;
+    _changed();
+  }
+
+  /// In a duet, the voice the user sings; the original singer's vocal
+  /// plays on the other lines. Null when not singing a duet.
+  Voice? duetMe;
+
+  /// Who sings each line, by line start, once known.
+  Map<int, Voice>? voices;
+
+  /// Working out voices or building the duet mix.
+  bool preparingDuet = false;
+
+  Voice voiceOf(TimedText line) => voices?[line.start] ?? Voice.both;
+
+  /// Loads the voices set for this song, guessing those of lines without
+  /// one. Returns false when the song does not sound like a duet and no
+  /// voices were set by hand.
+  Future<bool> _ensureVoices() async {
+    final dir = song!;
+    final saved = await loadVoices(dir);
+    final missing = [
+      for (final l in lyrics)
+        if (!saved.containsKey(l.start)) l,
+    ];
+    if (missing.isNotEmpty) {
+      final guessed = await detectVoices(dir, lyrics);
+      if (guessed == null && saved.isEmpty) return false;
+      for (var i = 0; i < lyrics.length; i++) {
+        saved.putIfAbsent(lyrics[i].start, () => guessed?[i] ?? Voice.both);
+      }
+      await saveVoices(dir, saved);
+    }
+    voices = saved;
+    return true;
+  }
+
+  /// Sings [me] in a duet with the original singer: builds (once) and plays
+  /// the backing track with the singer's vocal on the other lines. Returns
+  /// a message for the user when it cannot.
+  Future<String?> singDuet(Voice me) async {
+    if (song == null || lyrics.isEmpty) {
+      return 'Cần xử lý xong bài và có lời trước.';
+    }
+    preparingDuet = true;
+    _changed();
+    try {
+      if (!await _ensureVoices()) {
+        return 'Không nghe ra hai giọng nam nữ trong bài. Hãy gán giọng '
+            'cho từng câu rồi thử lại.';
+      }
+      final path = await duetMix(song!, mutedSpans(lyrics, voiceOf, me));
+      if (_disposed) return null;
+      await _switchTo(path);
+      vocal = false;
+      duetMe = me;
+      return null;
+    } on Object {
+      return 'Không tạo được bản song ca.';
+    } finally {
+      preparingDuet = false;
+      _changed();
+    }
+  }
+
+  /// Voices for the line editor: those set, guessing the rest first.
+  Future<Map<int, Voice>> voicesForEditing() async {
+    if (!await _ensureVoices()) {
+      voices = {for (final l in lyrics) l.start: Voice.both};
+    }
+    return Map.of(voices!);
+  }
+
+  /// Keeps voices set by hand, and rebuilds the duet mix if one plays.
+  Future<String?> setVoices(Map<int, Voice> next) async {
+    voices = Map.of(next);
+    await saveVoices(song!, voices!);
+    _changed();
+    final me = duetMe;
+    return me == null ? null : singDuet(me);
   }
 
   Future<void> togglePlay() async {
@@ -404,9 +557,14 @@ class NowPlaying extends ChangeNotifier {
     String artist = '',
     String singer = '',
     bool autoplay = false,
+    bool video = false,
+    int initialTone = 0,
   }) {
     final current = _session;
-    if (current != null && current.source == source && current.error == null) {
+    if (current != null &&
+        current.source == source &&
+        current.video == video &&
+        current.error == null) {
       return current;
     }
     _stopCountdown();
@@ -419,6 +577,8 @@ class NowPlaying extends ChangeNotifier {
       artist: artist,
       singer: singer,
       autoplay: autoplay,
+      video: video,
+      initialTone: initialTone,
     )..addListener(notifyListeners);
     _session = session;
     notifyListeners();

@@ -98,6 +98,27 @@ Khi app chạy nền, bài đang hát hiện trong thông báo phát nhạc củ
 - Báo bản mới: màn hình chính hỏi GitHub bản phát hành mới nhất, tối đa 20 giờ một lần (`lib/update_check.dart`). Có bản mới hơn thì hiện thẻ "Có bản mới", nút Tải mở APK mới nhất, nút ✕ để bỏ qua bản đó.
 - Tìm lời: tiêu đề kiểu "TRỐNG CƠM, Dân ca quan họ…" hay "Karaoke: Trống Cơm" giờ thử thêm từng đoạn giữa dấu phẩy, hai chấm, chấm phẩy.
 
+## 10. Hát cùng ca sĩ (song ca)
+
+Model tách giọng chỉ chia giọng và nhạc nền, không tách được từng ca sĩ. Nhưng song ca thường hát luân phiên từng câu, nên app tắt giọng gốc theo thời gian (`lib/duet.dart`):
+- Đoán giọng từng câu theo cao độ (YIN trên giọng đã tách, 8 kHz), chia hai nhóm trầm/cao; chênh dưới 0,4 quãng tám thì coi là không phải song ca nam–nữ. Câu không đo được cao độ lấy giọng câu trước.
+- Nút Beat trên màn hình hát mở bảng chọn: Nhạc nền, Giọng đã tách, Song ca giọng nam, Song ca giọng nữ, Gán giọng từng câu.
+- Song ca: FFmpeg trộn nhạc nền với giọng gốc, tắt giọng gốc ở câu của người hát và câu "Cả hai" (rộng thêm 0,2 giây trước, 0,3 giây sau). Bản trộn lưu trong thư mục bài, chỉ trộn lại khi đổi giọng. Lời câu của ca sĩ chạy màu xanh, câu của người hát màu cam.
+- Màn hình "Giọng từng câu" để sửa đoán sai; sửa một câu thì các câu liền sau cùng giọng đổi theo. Lưu trong `duet_voices.json`.
+- Giới hạn: câu hai người hát chồng lên nhau chỉ tắt hết hoặc giữ hết; song ca cùng giới phải gán tay.
+
+## 11. Bỏ qua dạo đầu và nhạc dạo
+
+Khi không có câu nào đang hát và còn ít nhất 6 giây tới câu kế trong một khoảng nghỉ dài từ 10 giây, màn hình hát hiện nút "Bỏ qua dạo đầu" (trước câu đầu) hoặc "Bỏ qua nhạc dạo" (giữa bài, như các đoạn drop của remix). Bấm vào nhảy tới 3 giây trước câu kế, chỗ chấm đếm ngược hiện ra; có tính độ lệch lời và không vượt quá phần đã xử lý (`skipTarget` trong `lib/karaoke_line.dart`).
+
+## 12. Tải video karaoke để chỉnh tone và hát offline
+
+Video karaoke phát bằng trình phát nhúng của YouTube không đổi được tone, không hát nền, không offline. Trên màn hình video có nút − Tone + và nút "Tải về: chỉnh tone, hát offline"; bấm vào hiện popup giải thích rồi tải:
+- Luồng hình không tiếng ≤480p (H.264/MP4 nếu có) và luồng tiếng, cùng cơ chế tải theo đoạn; không tách giọng, không nhận lời vì video đã là karaoke (`prepareKaraokeVideo`). Lưu trong `karaoke-v3-ytv-<id>` (khoảng 5 MB/phút).
+- Khi hát, video phát từ file trên máy, tắt tiếng và không giành quyền âm thanh (`mixWithOthers`); tiếng phát qua just_audio nên đổi tone được. Video đi theo tiếng, nhảy lại khi lệch quá 250 ms (`lib/synced_video.dart`).
+- Dùng chung phiên hát với bài thường: thanh đang phát, thông báo phát nhạc, hàng đợi, nhớ tone theo bài. Chạy nền thì tiếng chạy tiếp, mở lại video tự nhảy đúng chỗ.
+- Mở lại video đã tải (từ tìm kiếm, link, hàng đợi) thì tự dùng bản trên máy. Bài YouTube trong màn hình Bộ nhớ chạm vào là mở, nên offline vẫn tới được.
+
 ## Thiết kế kỹ thuật đề xuất
 
 Các model dưới đây là ứng viên cho prototype Android ARM64. Kết quả đo trên thiết bị thật sẽ quyết định checkpoint và cấu hình dùng cho MVP.

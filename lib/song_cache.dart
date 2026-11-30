@@ -86,6 +86,24 @@ Future<String?> cachedYoutubeTitle(String id) async {
   return (await _read(Directory('${root.path}/${cachePrefix}yt-$id')))?.title;
 }
 
+/// What a cached song came from, from its folder name: a YouTube video made
+/// into karaoke, or downloaded as a karaoke video; null for audio files,
+/// which are kept by content, not by where they were.
+({String url, bool video})? cachedSource(CachedSong song) {
+  final name = song.dir.path.split('/').last;
+  if (!name.startsWith(cachePrefix)) return null;
+  final key = name.substring(cachePrefix.length);
+  for (final (prefix, video) in [('ytv-', true), ('yt-', false)]) {
+    if (key.startsWith(prefix)) {
+      return (
+        url: 'https://www.youtube.com/watch?v=${key.substring(prefix.length)}',
+        video: video,
+      );
+    }
+  }
+  return null;
+}
+
 /// IDs of YouTube videos already made into karaoke.
 Future<Set<String>> cachedYoutubeIds() async {
   final root = await cacheRoot();

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
-import 'karaoke_engine.dart' show keepScreenOn;
+import 'karaoke_engine.dart' show karaokeVideoFolder, keepScreenOn;
 import 'karaoke_screen.dart';
 import 'now_playing.dart';
 import 'queue_screen.dart';
@@ -94,10 +94,68 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
   void initState() {
     super.initState();
     keepScreenOn(true);
+    _start();
+  }
+
+  Future<void> _start() async {
+    // Downloaded before: sing that, offline and with the key changeable.
+    try {
+      if (await (await karaokeVideoFolder(widget.url)).exists()) {
+        if (mounted) _singDownloaded();
+        return;
+      }
+    } on Object {
+      // Plays online instead.
+    }
+    if (!mounted) return;
     // A video plays on its own: stop the karaoke song playing in the
     // background, as opening any other song does.
     NowPlaying.instance.close();
     _load();
+  }
+
+  /// Sings the downloaded copy of this video, downloading it first if
+  /// needed, starting in [tone].
+  void _singDownloaded({int tone = 0}) {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => KaraokeScreen(
+          source: widget.url,
+          title: widget.title,
+          video: true,
+          autoplay: true,
+          initialTone: tone,
+        ),
+      ),
+    );
+  }
+
+  /// Changing the key needs the sound on the phone: asks to download.
+  Future<void> _askDownload({int tone = 0}) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          tone == 0 ? 'Tải về để hát offline' : 'Chỉnh tone cần tải bài về máy',
+        ),
+        content: const Text(
+          'Video 480p và nhạc được tải về máy, khoảng 5 MB mỗi phút. Lời '
+          'vẫn hiện trên video như cũ; nhạc phát từ bản tải về nên chỉnh '
+          'được tone, hát được khi tắt màn hình và khi không có mạng.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Để sau'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Tải về'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true && mounted) _singDownloaded(tone: tone);
   }
 
   @override
@@ -220,7 +278,41 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Chỉnh tone',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Hạ tone',
+                        icon: const Icon(Icons.remove_rounded),
+                        onPressed: () => _askDownload(tone: -1),
+                      ),
+                      const Text(
+                        'Tone gốc',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Tăng tone',
+                        icon: const Icon(Icons.add_rounded),
+                        onPressed: () => _askDownload(tone: 1),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  FilledButton.tonalIcon(
+                    onPressed: _askDownload,
+                    icon: const Icon(Icons.download_rounded),
+                    label: const Text('Tải về: chỉnh tone, hát offline'),
+                  ),
+                  const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: _makeKaraoke,
                     icon: const Icon(Icons.graphic_eq_rounded),

@@ -40,4 +40,22 @@ void main() {
     final evicted = songsToEvict(songs, limit, keep: '/cache/current');
     expect(names(evicted), ['other']);
   });
+
+  test('tells which cached songs came from YouTube', () {
+    CachedSong song(String name) => CachedSong(
+      dir: Directory('/cache/$name'),
+      title: 't',
+      bytes: 0,
+      lastUsed: DateTime(2026),
+    );
+    expect(cachedSource(song('${cachePrefix}ytv-abc')), (
+      url: 'https://www.youtube.com/watch?v=abc',
+      video: true,
+    ));
+    expect(cachedSource(song('${cachePrefix}yt-abc')), (
+      url: 'https://www.youtube.com/watch?v=abc',
+      video: false,
+    ));
+    expect(cachedSource(song('${cachePrefix}0f3a9c')), isNull);
+  });
 }

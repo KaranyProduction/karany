@@ -78,10 +78,16 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(ShaderMask), findsNWidgets(3));
+    // Only the syllable filling in ("Xin ", 1000 to 1600) needs a mask,
+    // which costs the GPU a layer; the others are plain text.
+    expect(find.byType(ShaderMask), findsOneWidget);
     expect(find.text('Xin '), findsOneWidget);
+    position = const Duration(milliseconds: 1800);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.byType(ShaderMask), findsOneWidget, reason: '"chào" fills');
     position = const Duration(milliseconds: 2800);
     await tester.pump(const Duration(milliseconds: 16));
     expect(find.text('bạn'), findsOneWidget);
+    expect(find.byType(ShaderMask), findsOneWidget, reason: '"bạn" fills');
   });
 }

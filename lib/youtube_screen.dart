@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'karaoke_screen.dart';
+import 'queue_screen.dart';
+import 'song_queue.dart';
 import 'song_cache.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
@@ -74,6 +76,14 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
     void play() =>
         _open(YoutubeVideoScreen(url: widget.url, title: video.title));
     void make() => _open(KaraokeScreen(source: widget.url, title: video.title));
+    Widget queue(QueueKind kind) => TextButton.icon(
+      onPressed: () => addToQueue(
+        context,
+        QueueItem(source: widget.url, title: video.title, kind: kind),
+      ),
+      icon: const Icon(Icons.playlist_add_rounded),
+      label: const Text('Thêm vào hàng đợi'),
+    );
     if (isKaraokeVideo(video.title) && !_made) {
       return [
         FilledButton.icon(
@@ -87,6 +97,7 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
           icon: const Icon(Icons.graphic_eq_rounded),
           label: const Text('Không phải karaoke? Tách lời'),
         ),
+        queue(QueueKind.video),
       ];
     }
     return [
@@ -101,6 +112,7 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
         icon: const Icon(Icons.smart_display_rounded),
         label: const Text('Đã là video karaoke? Phát video'),
       ),
+      queue(QueueKind.karaoke),
     ];
   }
 

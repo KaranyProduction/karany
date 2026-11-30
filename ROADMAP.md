@@ -67,6 +67,14 @@ Cách làm (`lib/live_song.dart`):
 
 Còn lại cần đo trên điện thoại thật: thời gian tới lúc hát được, và việc chạy song song tách giọng với nhận lời có làm máy nóng hoặc chậm hơn không.
 
+## 6. Hàng đợi hát lần lượt
+
+Hát lần lượt nhiều bài như ở quán karaoke (`lib/song_queue.dart`, `lib/queue_screen.dart`):
+- Nút "thêm vào hàng đợi" ở thư viện nhạc, kết quả tìm YouTube, màn hình link YouTube và màn hình bài hát. Có hai lựa chọn: thêm vào cuối, hoặc "Hát tiếp theo" để chen lên đầu. Hàng đợi chứa được cả bài cần tách lời lẫn video karaoke.
+- Màn hình hàng đợi: kéo để đổi thứ tự, vuốt để xóa, xóa hết, và nút "Bắt đầu hát". Màn hình chính có thanh "Hàng đợi · N bài". Hàng đợi được lưu vào `queue.json` nên còn sau khi tắt app.
+- Chuẩn bị trước: khi không có bài nào đang xử lý, app tách lời bài karaoke đầu tiên chưa sẵn sàng trong hàng đợi. Tới lượt thì màn hình hát nhận lại đúng công việc đó (`SongJob`), kể cả khi nó đang chạy dở, nên không phải xử lý lại. Mở một bài khác ngoài hàng đợi thì việc chuẩn bị trước bị dừng, để bài đó không phải chờ. Có công tắc tắt cho máy yếu.
+- Hết bài: thẻ "Bài tiếp theo" đếm ngược 5 giây, có nút "Hát luôn" và "Ở lại". Bài mở từ hàng đợi tự phát. Màn hình hát và màn hình video có nút ⏭ qua bài. Video YouTube dùng IFrame API để biết khi nào hết video; video bị chặn nhúng thì tự chuyển sang bài sau.
+
 ## Thiết kế kỹ thuật đề xuất
 
 Các model dưới đây là ứng viên cho prototype Android ARM64. Kết quả đo trên thiết bị thật sẽ quyết định checkpoint và cấu hình dùng cho MVP.

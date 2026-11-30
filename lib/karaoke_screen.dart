@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -13,7 +14,9 @@ import 'lyrics_screen.dart';
 import 'lyrics_search.dart';
 import 'lyrics_search_sheet.dart';
 import 'lyrics_store.dart';
+import 'queue_screen.dart';
 import 'song_backdrop.dart';
+import 'song_queue.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
 import 'youtube.dart' show isYoutubeLink;
@@ -25,11 +28,16 @@ class KaraokeScreen extends StatefulWidget {
     required this.source,
     required this.title,
     this.artist = '',
+    this.autoplay = false,
   });
   final String source, title;
 
   /// The singer, when known, to search lyrics with.
   final String artist;
+
+  /// Start playing as soon as the song can be sung, as songs from the queue
+  /// do.
+  final bool autoplay;
   @override
   State<KaraokeScreen> createState() => _KaraokeState();
 }
@@ -54,11 +62,25 @@ class _KaraokeState extends State<KaraokeScreen> {
   /// the player's source after processing until the stems are switched.
   LiveSong? live;
 
+  /// The song ended and another is queued: the next-up card shows.
+  bool nextUp = false;
+  StreamSubscription<ProcessingState>? ended;
+
   /// Whether the song is being sung before processing finished.
   bool get early => song == null && live != null;
 
   void onLiveChanged() {
     if (mounted) setState(() {});
+    if (live?.playable.value ?? false) startOnce();
+  }
+
+  bool started = false;
+
+  /// Plays once, for [KaraokeScreen.autoplay].
+  void startOnce() {
+    if (!widget.autoplay || started || !mounted) return;
+    started = true;
+    player.play();
   }
 
   void closeLive() {
@@ -79,40 +101,58 @@ class _KaraokeState extends State<KaraokeScreen> {
   void initState() {
     super.initState();
     keepScreenOn(true);
+    ended = player.processingStateStream.listen((state) {
+      if (state == ProcessingState.completed &&
+          SongQueue.instance.next != null &&
+          mounted) {
+        setState(() => nextUp = true);
+      }
+    });
     prepare();
   }
 
   Future<void> prepare() async {
-    final token = CancelToken();
     closeLive();
+    final queue = SongQueue.instance;
+    queue.foregroundStarted(widget.source);
+    // The queue may already be preparing this song: take that over.
+    final current =
+        queue.adopt(widget.source) ?? SongJob(widget.source, widget.title);
+    final token = current.cancel;
+    void showStatus() {
+      if (mounted && !token.isCancelled) {
+        setState(() => status = current.status.value);
+      }
+    }
+
+    void takeLive() {
+      final song = current.live.value;
+      if (song == null || live == song || current.finished) return;
+      if (!mounted || token.isCancelled) return;
+      current.adopted = true;
+      song.playable.addListener(onLiveChanged);
+      setState(() => live = song);
+      player.setAudioSource(song.source).ignore();
+    }
+
+    current.adopted = true;
+    current.status.addListener(showStatus);
+    current.live.addListener(takeLive);
     setState(() {
       error = null;
       job = token;
+      status = current.status.value;
     });
+    takeLive();
     try {
-      final dir = await prepareSong(
-        widget.source,
-        widget.title,
-        (s) {
-          if (mounted && !token.isCancelled) setState(() => status = s);
-        },
-        cancel: token,
-        onLive: (song) {
-          if (!mounted || token.isCancelled) {
-            song.dispose();
-            return;
-          }
-          song.playable.addListener(onLiveChanged);
-          setState(() => live = song);
-          player.setAudioSource(song.source).ignore();
-        },
-      );
+      final dir = await current.done;
       if (!mounted) return;
       final lines = await readLyrics(dir);
       final from = await lyricsSource(dir);
       if (!mounted) return;
       // A live song keeps playing; it already holds the whole backing track.
       if (live == null) await player.setFilePath('${dir.path}/music.m4a');
+      startOnce();
       if (mounted) {
         setState(() {
           song = dir;
@@ -129,6 +169,9 @@ class _KaraokeState extends State<KaraokeScreen> {
         setState(() => error = e is StateError ? e.message : e.toString());
       }
     } finally {
+      current.status.removeListener(showStatus);
+      current.live.removeListener(takeLive);
+      queue.foregroundFinished();
       if (mounted) setState(() => job = null);
     }
   }
@@ -322,6 +365,7 @@ class _KaraokeState extends State<KaraokeScreen> {
     // Leaving the screen stops processing; the next song would wait for it.
     job?.cancel();
     keepScreenOn(false);
+    ended?.cancel();
     player.dispose();
     live?.dispose();
     cover.dispose();
@@ -555,6 +599,7 @@ class _KaraokeState extends State<KaraokeScreen> {
     return GlassScaffold(
       title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: [
+        const SkipButton(),
         // A karaoke video whose title does not say so: play it as it is.
         if (isYoutubeLink(widget.source))
           IconButton(
@@ -569,45 +614,58 @@ class _KaraokeState extends State<KaraokeScreen> {
           ),
       ],
       background: SongBackdrop(cover: cover),
-      body: song == null && !(live?.playable.value ?? false)
-          ? processing(context)
-          : Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-              child: Column(
-                children: [
-                  GlassCard(
-                    radius: 18,
-                    padding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
-                    // As tall with or without buttons, so it does not jump
-                    // when processing ends.
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: lyricsBar(context),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: song == null && !(live?.playable.value ?? false)
+                ? processing(context)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    child: Column(
+                      children: [
+                        GlassCard(
+                          radius: 18,
+                          padding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
+                          // As tall with or without buttons, so it does not jump
+                          // when processing ends.
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: lyricsBar(context),
+                          ),
+                        ),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, box) {
+                              // The cover takes what the two lyric places leave,
+                              // up to 200 tall; on short screens it is left out.
+                              final room = box.maxHeight - _lyricsHeight;
+                              final height = min(room - 24, 200.0);
+                              return Column(
+                                children: [
+                                  if (height >= 96) ...[
+                                    const SizedBox(height: 24),
+                                    CoverThumbnail(
+                                      cover: cover,
+                                      height: height,
+                                    ),
+                                  ],
+                                  Expanded(child: lyricsView(context)),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                        controls(context),
+                      ],
                     ),
                   ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        // The cover takes what the two lyric places leave,
-                        // up to 200 tall; on short screens it is left out.
-                        final room = box.maxHeight - _lyricsHeight;
-                        final height = min(room - 24, 200.0);
-                        return Column(
-                          children: [
-                            if (height >= 96) ...[
-                              const SizedBox(height: 24),
-                              CoverThumbnail(cover: cover, height: height),
-                            ],
-                            Expanded(child: lyricsView(context)),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                  controls(context),
-                ],
-              ),
+          ),
+          if (nextUp)
+            Positioned.fill(
+              child: NextUpCard(onStay: () => setState(() => nextUp = false)),
             ),
+        ],
+      ),
     );
   }
 }

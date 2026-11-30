@@ -3,6 +3,8 @@ import 'package:file_picker/file_picker.dart';
 import 'about_screen.dart';
 import 'app_info.dart';
 import 'karaoke_screen.dart';
+import 'queue_screen.dart';
+import 'song_queue.dart';
 import 'storage_screen.dart';
 import 'youtube.dart';
 import 'youtube_screen.dart';
@@ -16,7 +18,9 @@ import 'package:flutter/services.dart';
 const _audio = MethodChannel('karaoke_anything/audio');
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   registerLicenses();
+  SongQueue.instance.load();
   runApp(const MyApp());
 }
 
@@ -46,6 +50,12 @@ class AudioTrack {
   final Duration duration;
 
   String get displayTitle => title.isEmpty ? 'Bài hát chưa đặt tên' : title;
+
+  /// The artist, when the file names one.
+  String get knownArtist => artist == '<unknown>' ? '' : artist;
+
+  QueueItem get queued =>
+      QueueItem(source: uri, title: displayTitle, artist: knownArtist);
 
   String get subtitle {
     final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
@@ -341,9 +351,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
                             ],
                           ),
                         ),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: AppColors.muted,
+                        IconButton(
+                          tooltip: 'Thêm vào hàng đợi',
+                          icon: const Icon(
+                            Icons.playlist_add_rounded,
+                            color: AppColors.muted,
+                          ),
+                          onPressed: () => addToQueue(context, track.queued),
                         ),
                       ],
                     ),
@@ -351,6 +365,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                 },
               ),
             ),
+          const QueueBar(),
         ],
       ),
     );
@@ -478,15 +493,19 @@ class _TrackScreenState extends State<TrackScreen> {
                         builder: (_) => KaraokeScreen(
                           source: widget.track.uri,
                           title: widget.track.displayTitle,
-                          artist: widget.track.artist == '<unknown>'
-                              ? ''
-                              : widget.track.artist,
+                          artist: widget.track.knownArtist,
                         ),
                       ),
                     );
                   },
                   icon: const Icon(Icons.mic_rounded),
                   label: const Text('Tạo karaoke'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => addToQueue(context, widget.track.queued),
+                  icon: const Icon(Icons.playlist_add_rounded),
+                  label: const Text('Thêm vào hàng đợi'),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(

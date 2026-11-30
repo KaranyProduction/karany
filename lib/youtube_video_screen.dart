@@ -5,6 +5,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'karaoke_engine.dart' show keepScreenOn;
 import 'karaoke_screen.dart';
+import 'queue_screen.dart';
+import 'song_queue.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
 import 'youtube.dart';
@@ -25,9 +27,45 @@ class YoutubeVideoScreen extends StatefulWidget {
 /// The page the player is embedded in claims this origin.
 const _origin = 'https://karany.app';
 
+/// The player page. State 0 is "ended"; errors 100, 101 and 150 mean the
+/// video is gone or its owner does not allow embedding.
+const _page = r"""
+<!doctype html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#player,iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
+</head><body><div id="player"></div>
+<script>
+function onYouTubeIframeAPIReady() {
+  new YT.Player('player', {
+    videoId: '{id}',
+    // Turning the phone sideways fills the screen instead of fs.
+    playerVars: {autoplay: 1, playsinline: 1, rel: 0, fs: 0, origin: '{origin}'},
+    events: {
+      onReady: function (e) { e.target.playVideo(); },
+      onStateChange: function (e) { if (e.data === 0) Karany.postMessage('ended'); },
+      onError: function (e) { Karany.postMessage('error ' + e.data); }
+    }
+  });
+}
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body></html>
+""";
+
 class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
   WebViewController? _web;
   String? _error;
+
+  /// The video ended (or cannot play) and another song is queued.
+  bool _nextUp = false;
+
+  void _onPlayer(JavaScriptMessage message) {
+    if (!mounted || SongQueue.instance.next == null) return;
+    if (message.message == 'ended' || message.message.startsWith('error')) {
+      setState(() => _nextUp = true);
+    }
+  }
 
   @override
   void initState() {
@@ -65,25 +103,14 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
         // Start playing without a tap on the video first.
         await platform.setMediaPlaybackRequiresUserGesture(false);
       }
+      // Ends and errors come back through this channel, to move on to the
+      // next queued song.
+      await web.addJavaScriptChannel('Karany', onMessageReceived: _onPlayer);
       // YouTube only plays embeds inside a web page with an origin, as on a
-      // website, so the player sits in an iframe on such a page.
-      final player = Uri.https('www.youtube.com', '/embed/$id', {
-        'autoplay': '1',
-        'playsinline': '1',
-        'rel': '0',
-        // Turning the phone sideways fills the screen instead.
-        'fs': '0',
-        'origin': _origin,
-      });
+      // website, so the player sits on such a page, made by YouTube's IFrame
+      // API, which reports when the video ends.
       await web.loadHtmlString(
-        '<!doctype html><html><head>'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<style>html,body{margin:0;height:100%;background:#000;'
-        'overflow:hidden}iframe{position:fixed;inset:0;width:100%;'
-        'height:100%;border:0}</style></head><body>'
-        '<iframe src="$player" allow="autoplay; encrypted-media" '
-        'referrerpolicy="strict-origin-when-cross-origin"></iframe>'
-        '</body></html>',
+        _page.replaceAll('{id}', id).replaceAll('{origin}', _origin),
         baseUrl: _origin,
       );
       if (mounted) setState(() => _web = web);
@@ -117,50 +144,65 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
   Widget build(BuildContext context) {
     final landscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
+    Widget withNextUp(Widget screen) => Stack(
+      children: [
+        Positioned.fill(child: screen),
+        if (_nextUp)
+          Positioned.fill(
+            child: NextUpCard(onStay: () => setState(() => _nextUp = false)),
+          ),
+      ],
+    );
     if (landscape) {
-      return Scaffold(backgroundColor: Colors.black, body: _player());
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: withNextUp(_player()),
+      );
     }
     final text = Theme.of(context).textTheme;
     return GlassScaffold(
       title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: AspectRatio(aspectRatio: 16 / 9, child: _player()),
-          ),
-          const SizedBox(height: 16),
-          GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.subtitles_rounded,
-                      color: AppColors.orange,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Video karaoke có sẵn lời trên hình nên được phát '
-                        'trực tiếp. Xoay ngang điện thoại để xem toàn màn hình.',
-                        style: text.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                OutlinedButton.icon(
-                  onPressed: _makeKaraoke,
-                  icon: const Icon(Icons.graphic_eq_rounded),
-                  label: const Text('Không phải karaoke? Tách lời'),
-                ),
-              ],
+      actions: const [SkipButton()],
+      body: withNextUp(
+        ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: AspectRatio(aspectRatio: 16 / 9, child: _player()),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.subtitles_rounded,
+                        color: AppColors.orange,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Video karaoke có sẵn lời trên hình nên được phát '
+                          'trực tiếp. Xoay ngang điện thoại để xem toàn màn hình.',
+                          style: text.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    onPressed: _makeKaraoke,
+                    icon: const Icon(Icons.graphic_eq_rounded),
+                    label: const Text('Không phải karaoke? Tách lời'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

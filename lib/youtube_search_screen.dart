@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'karaoke_screen.dart';
+import 'queue_screen.dart';
+import 'song_queue.dart';
 import 'song_cache.dart';
 import 'ui/glass.dart';
 import 'ui/theme.dart';
@@ -309,6 +311,14 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
             made: _made.contains(result.id),
             video: _playsVideo(result),
             onTap: () => _open(result),
+            onQueue: () => addToQueue(
+              context,
+              QueueItem(
+                source: result.url,
+                title: result.title,
+                kind: _playsVideo(result) ? QueueKind.video : QueueKind.karaoke,
+              ),
+            ),
           ),
         );
       },
@@ -321,6 +331,7 @@ class _ResultTile extends StatelessWidget {
     required this.result,
     required this.made,
     required this.video,
+    required this.onQueue,
     required this.onTap,
   });
 
@@ -330,6 +341,7 @@ class _ResultTile extends StatelessWidget {
   /// Plays as a karaoke video instead of being made into karaoke.
   final bool video;
   final VoidCallback onTap;
+  final VoidCallback onQueue;
 
   @override
   Widget build(BuildContext context) {
@@ -428,6 +440,14 @@ class _ResultTile extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Thêm vào hàng đợi',
+            icon: const Icon(
+              Icons.playlist_add_rounded,
+              color: AppColors.muted,
+            ),
+            onPressed: onQueue,
           ),
         ],
       ),

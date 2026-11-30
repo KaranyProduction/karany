@@ -91,6 +91,12 @@ Khi app chạy nền, bài đang hát hiện trong thông báo phát nhạc củ
 - Màn hình thấp (điện thoại xoay ngang): ô tìm trong thư viện nằm cạnh tiêu đề, ba nút thu thành một dòng; màn hình "Chuẩn bị karaoke" chia hai cột.
 - Các màn hình khác giới hạn bề ngang nội dung (760 điểm, lưới 1.200 điểm) và đặt giữa, để không bị kéo dãn trên máy tính bảng.
 
+## 9. Chỉnh tone và báo bản mới
+
+- Chỉnh tone trên màn hình hát: nút −/+ giữa hai mốc thời gian, mỗi bước nửa cung, từ −6 tới +6, giữ nguyên tốc độ (`setPitch` của just_audio). Chạm vào chữ "Tone" để về tone gốc. Tone được nhớ theo bài (`tone.txt` trong thư mục của bài); chọn lúc đang xử lý thì lưu khi xử lý xong.
+- Báo bản mới: màn hình chính hỏi GitHub bản phát hành mới nhất, tối đa 20 giờ một lần (`lib/update_check.dart`). Có bản mới hơn thì hiện thẻ "Có bản mới", nút Tải mở APK mới nhất, nút ✕ để bỏ qua bản đó.
+- Tìm lời: tiêu đề kiểu "TRỐNG CƠM, Dân ca quan họ…" hay "Karaoke: Trống Cơm" giờ thử thêm từng đoạn giữa dấu phẩy, hai chấm, chấm phẩy.
+
 ## Thiết kế kỹ thuật đề xuất
 
 Các model dưới đây là ứng viên cho prototype Android ARM64. Kết quả đo trên thiết bị thật sẽ quyết định checkpoint và cấu hình dùng cho MVP.

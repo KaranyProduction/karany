@@ -4,7 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'app_info.dart';
+import 'app_links.dart';
 import 'lyrics_align.dart';
 
 /// Words in video and file titles that describe a version, not the song.
@@ -32,10 +32,14 @@ List<String> lyricsQueries(String title) {
   // Text after "|" is usually channel or playlist noise.
   text = text.split('|').first;
   // "Song - Artist" or "Artist - Song": try each part on its own too.
-  final parts = text.split(RegExp(r'\s[-–]\s')).map(_clean);
+  final parts = text.split(RegExp(r'\s[-–]\s'));
+  // "Trống Cơm, Dân ca quan họ" or "Karaoke: Trống Cơm": the song is often
+  // one of the pieces between commas and colons, after the dashed parts.
+  final pieces = [for (final part in parts) ...part.split(RegExp('[,:;]'))];
   return {
     _clean(text),
-    if (parts.length > 1) ...parts,
+    if (parts.length > 1) ...parts.map(_clean),
+    if (pieces.length > parts.length) ...pieces.map(_clean),
   }.where((q) => q.isNotEmpty).toList();
 }
 
@@ -47,7 +51,7 @@ String _clean(String text) {
     RegExp(r'\s(x|ft\.?|feat\.?|&|-|–|/)\s', caseSensitive: false),
     ' ',
   );
-  text = text.replaceAll(RegExp(r'[_#"“”]'), ' ');
+  text = text.replaceAll(RegExp(r'[_#"“”,:;!?]'), ' ');
   return text.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 

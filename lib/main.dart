@@ -8,6 +8,7 @@ import 'now_playing_bar.dart';
 import 'queue_screen.dart';
 import 'song_queue.dart';
 import 'storage_screen.dart';
+import 'update_check.dart';
 import 'youtube.dart';
 import 'youtube_screen.dart';
 import 'youtube_search_screen.dart';
@@ -91,10 +92,19 @@ class _MusicLibraryState extends State<MusicLibrary> {
   String? _error;
   bool _scanning = false;
 
+  /// A newer release to tell about, if any.
+  String? _update;
+
+  Future<void> _checkUpdate() async {
+    final version = await newerVersion();
+    if (mounted && version != null) setState(() => _update = version);
+  }
+
   @override
   void initState() {
     super.initState();
     _scan();
+    _checkUpdate();
     // Links shared from YouTube while the app runs, then one that launched it.
     _audio.setMethodCallHandler((call) async {
       if (call.method == 'sharedText') _openShared(call.arguments as String);
@@ -274,6 +284,17 @@ class _MusicLibraryState extends State<MusicLibrary> {
               ],
             ),
           ),
+          if (_update case final version?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: _UpdateCard(
+                version: version,
+                onDismiss: () {
+                  dismissVersion(version);
+                  setState(() => _update = null);
+                },
+              ),
+            ),
           SizedBox(height: short ? 10 : 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -425,6 +446,54 @@ class _MusicLibraryState extends State<MusicLibrary> {
               ),
             ),
           const QueueBar(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tells about a newer release, with a button to download it.
+class _UpdateCard extends StatelessWidget {
+  const _UpdateCard({required this.version, required this.onDismiss});
+
+  final String version;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return GlassCard(
+      strong: true,
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+      child: Row(
+        children: [
+          const Icon(Icons.system_update_rounded, color: AppColors.orange),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Có bản mới $version',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  'Tải về rồi cài đè, bài đã tạo vẫn giữ nguyên.',
+                  style: text.bodySmall?.copyWith(color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          FilledButton(
+            onPressed: () => AboutScreen.open(latestApkUrl),
+            child: const Text('Tải'),
+          ),
+          IconButton(
+            tooltip: 'Để sau',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: onDismiss,
+          ),
         ],
       ),
     );

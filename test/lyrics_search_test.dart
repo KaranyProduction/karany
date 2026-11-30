@@ -44,6 +44,24 @@ void main() {
       );
     });
 
+    test('tries the pieces between commas and colons', () {
+      expect(
+        lyricsQueries(
+          'TRỐNG CƠM, Dân ca quan họ Bắc Ninh | Acoustic A cappella Cover',
+        ),
+        [
+          'trống cơm dân ca quan họ bắc ninh',
+          'trống cơm',
+          'dân ca quan họ bắc ninh',
+        ],
+      );
+      expect(lyricsQueries('Karaoke: Trống Cơm - Như Quỳnh ft. Thanh Trúc'), [
+        'trống cơm như quỳnh thanh trúc',
+        'trống cơm',
+        'như quỳnh thanh trúc',
+      ]);
+    });
+
     test('keeps words that only contain version words', () {
       // "Hot" and "house" are dropped as whole words only.
       expect(lyricsQueries('Hotel Ánh Trăng'), ['hotel ánh trăng']);

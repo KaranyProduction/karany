@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -54,6 +55,44 @@ class KaraokeSession extends ChangeNotifier {
   /// The song while it is still processed, sung from what is ready. It stays
   /// the player's source after processing until the stems are switched.
   LiveSong? live;
+
+  /// Key change in semitones, from [minTone] to [maxTone]: lower for a
+  /// man singing a woman's song and the other way round.
+  int tone = 0;
+  static const minTone = -6, maxTone = 6;
+
+  /// Changes the key by [semitones] without changing the tempo, and
+  /// remembers it for this song.
+  Future<void> setTone(int semitones) async {
+    tone = semitones.clamp(minTone, maxTone);
+    _changed();
+    await player.setPitch(pow(2, tone / 12).toDouble());
+    final dir = song;
+    if (dir != null) {
+      try {
+        await File('${dir.path}/$_toneFile').writeAsString('$tone');
+      } on Object {
+        // Only forgets the key next time.
+      }
+    }
+  }
+
+  static const _toneFile = 'tone.txt';
+
+  /// The key this song was last sung in, once its folder is known.
+  Future<void> _restoreTone(Directory dir) async {
+    try {
+      final saved = int.parse(
+        (await File('${dir.path}/$_toneFile').readAsString()).trim(),
+      );
+      // A key chosen while processing wins over the saved one.
+      if (tone == 0 && saved != 0) await setTone(saved);
+    } on Object {
+      // No key saved: as recorded.
+    }
+    // Stored now that the folder exists, if chosen while processing.
+    if (tone != 0) await setTone(tone);
+  }
 
   /// Things to tell the user, shown by the karaoke screen if it is open.
   final messages = StreamController<String>.broadcast();
@@ -148,6 +187,7 @@ class KaraokeSession extends ChangeNotifier {
       lyricsFrom = from;
       _changed();
       cover.attach(dir);
+      _restoreTone(dir);
       // Recognized lyrics are often wrong; look for the real ones once.
       if (from == null) lookUpLyrics();
     } catch (e) {

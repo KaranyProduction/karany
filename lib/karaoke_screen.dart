@@ -333,6 +333,7 @@ class _KaraokeState extends State<KaraokeScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(clock(ms), style: small),
+                    ToneControl(session: s),
                     Text(clock(end), style: small),
                   ],
                 ),
@@ -554,6 +555,55 @@ class _KaraokeState extends State<KaraokeScreen> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Lowers or raises the key a semitone at a time, between the times under
+/// the slider: as on karaoke machines, for a woman singing a man's song or
+/// the other way round.
+class ToneControl extends StatelessWidget {
+  const ToneControl({super.key, required this.session});
+
+  final KaraokeSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = session.tone;
+    final label = tone == 0 ? 'Tone gốc' : 'Tone ${tone > 0 ? '+' : ''}$tone';
+    Widget step(IconData icon, String hint, int by, bool enabled) => IconButton(
+      tooltip: hint,
+      visualDensity: VisualDensity.compact,
+      iconSize: 20,
+      icon: Icon(icon),
+      onPressed: enabled ? () => session.setTone(tone + by) : null,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        step(
+          Icons.remove_rounded,
+          'Hạ tone',
+          -1,
+          tone > KaraokeSession.minTone,
+        ),
+        GestureDetector(
+          // A tap on the label goes back to the original key.
+          onTap: tone == 0 ? null : () => session.setTone(0),
+          child: SizedBox(
+            width: 76,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: tone == 0 ? AppColors.muted : AppColors.orange,
+              ),
+            ),
+          ),
+        ),
+        step(Icons.add_rounded, 'Tăng tone', 1, tone < KaraokeSession.maxTone),
+      ],
     );
   }
 }

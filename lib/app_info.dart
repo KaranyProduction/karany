@@ -1,9 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-/// Where the app is published. GPLv3 (through NewPipeExtractor) asks that
-/// users can get the source, which [sourceUrl] points to.
-const websiteUrl = 'https://karanyproduction.github.io/karany/';
-const sourceUrl = 'https://github.com/KaranyProduction/karany';
+import 'app_links.dart';
+
+export 'app_links.dart';
 
 /// Licences of what the app bundles or downloads that Flutter's licence
 /// page does not list on its own: native libraries and models.

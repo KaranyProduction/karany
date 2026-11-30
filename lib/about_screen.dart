@@ -91,8 +91,9 @@ class AboutScreen extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 'Mọi xử lý âm thanh chạy trên máy. App chỉ gửi tên bài lên '
-                'LRCLIB để tìm lời, và tải model ở lần dùng đầu. Karany không '
-                'liên kết với YouTube hay Google.',
+                'LRCLIB để tìm lời, tải model ở lần dùng đầu, và mỗi ngày hỏi '
+                'GitHub một lần xem có bản mới không. Karany không liên kết '
+                'với YouTube hay Google.',
                 style: small,
               ),
             ],

@@ -6,14 +6,39 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'app_links.dart';
 import 'song_cache.dart';
 
+/// The GitHub repository releases come from. Builds of a private fork set
+/// it, and [updateToken], with --dart-define.
+const updateRepo = String.fromEnvironment(
+  'UPDATE_REPO',
+  defaultValue: 'KaranyProduction/karany',
+);
+
+/// A token that can read [updateRepo], for a private one; empty for a
+/// public repository.
+const updateToken = String.fromEnvironment('UPDATE_TOKEN');
+
 /// The newest release, as GitHub lists it. Sideloaded apps get no store
 /// updates, so the app looks here and tells the user.
 const _latestRelease =
-    'https://api.github.com/repos/KaranyProduction/karany/releases/latest';
+    'https://api.github.com/repos/$updateRepo/releases/latest';
 
-/// Where to get it: always the newest APK.
+/// Where to get it in a browser: always the newest APK. Only for a public
+/// repository; a browser cannot download a private one's.
 const latestApkUrl =
-    'https://github.com/KaranyProduction/karany/releases/latest/download/karany.apk';
+    'https://github.com/$updateRepo/releases/latest/download/karany.apk';
+
+/// Whether the browser can download updates (see [latestApkUrl]).
+const browserCanUpdate = updateToken == '';
+
+/// Headers for GitHub's API, with the token when there is one.
+void githubHeaders(HttpHeaders headers, {String? accept}) {
+  headers
+    ..set(HttpHeaders.acceptHeader, accept ?? 'application/vnd.github+json')
+    ..set(HttpHeaders.userAgentHeader, 'Karany ($websiteUrl)');
+  if (updateToken.isNotEmpty) {
+    headers.set(HttpHeaders.authorizationHeader, 'Bearer $updateToken');
+  }
+}
 
 /// GitHub is asked at most this often on its own: releases can come
 /// several a day, and GitHub allows 60 requests an hour per address.
@@ -54,6 +79,35 @@ Future<void> _writeState(Map<String, Object?> state) async {
   }
 }
 
+/// Where a GitHub [release] has the APK, and its SHA-256 as GitHub reports
+/// it (hex), if it does: the download link, and the API link that also
+/// works with a token for a private repository.
+Map<String, Object?> releaseApk(Map<dynamic, dynamic> release) {
+  for (final asset in release['assets'] as List? ?? const []) {
+    if (asset is! Map || '${asset['name']}'.endsWith('.apk') != true) continue;
+    final digest = asset['digest'] as String? ?? '';
+    return {
+      'apk': asset['browser_download_url'],
+      'asset': asset['url'],
+      if (digest.startsWith('sha256:')) 'sha256': digest.substring(7),
+    };
+  }
+  return {};
+}
+
+/// The APK of the newest release and its SHA-256, as last asked.
+Future<({String url, String? asset, String? sha256})?> latestApk() async {
+  final state = await _readState();
+  final url = state['apk'] as String?;
+  return url == null
+      ? null
+      : (
+          url: url,
+          asset: state['asset'] as String?,
+          sha256: state['sha256'] as String?,
+        );
+}
+
 /// The newest release's version, from GitHub when [force]d or when the
 /// last answer is older than [_checkEvery], else the last answer. Null
 /// when GitHub cannot be reached and nothing is known yet.
@@ -68,17 +122,18 @@ Future<String?> _latest(
       _checkEvery.inMilliseconds;
   if (latest != null && !due && !force) return latest;
   String? fetched;
+  Map<String, Object?> asset = {};
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
     final request = await client.getUrl(Uri.parse(_latestRelease));
-    request.headers
-      ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
-      ..set(HttpHeaders.userAgentHeader, 'Karany ($websiteUrl)');
+    githubHeaders(request.headers);
     final response = await request.close().timeout(const Duration(seconds: 10));
     if (response.statusCode == 200) {
       final body = await response.transform(utf8.decoder).join();
-      final tag = (jsonDecode(body) as Map)['tag_name'] as String?;
+      final release = jsonDecode(body) as Map;
+      final tag = release['tag_name'] as String?;
       fetched = tag?.replaceFirst(RegExp('^v'), '');
+      asset = releaseApk(release);
     }
   } on Object {
     if (force) rethrow;
@@ -92,6 +147,12 @@ Future<String?> _latest(
   await _writeState({
     ...state,
     'latest': ?latest,
+    if (fetched != null) ...{
+      'apk': null,
+      'asset': null,
+      'sha256': null,
+      ...asset,
+    },
     'checked': DateTime.now().millisecondsSinceEpoch,
   });
   return latest;

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'app_links.dart';
 import 'karaoke_engine.dart' show hideProcessingNotification;
 import 'live_song.dart';
 import 'now_playing.dart';
@@ -89,7 +90,7 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
         ? '${s.singer} hát'
         : s.artist.isNotEmpty
         ? s.artist
-        : 'Karany';
+        : appName;
     final item = MediaItem(
       id: s.source,
       title: s.title,

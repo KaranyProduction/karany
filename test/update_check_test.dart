@@ -10,4 +10,25 @@ void main() {
     expect(isNewerVersion('1.0.5', '1.0.6'), isFalse);
     expect(isNewerVersion('1.0.6+7', '1.0.6'), isFalse);
   });
+
+  test('finds the APK of a release and its SHA-256', () {
+    final release = {
+      'tag_name': 'v1.0.12',
+      'assets': [
+        {'name': 'notes.txt', 'browser_download_url': 'https://x/notes.txt'},
+        {
+          'name': 'karany.apk',
+          'browser_download_url': 'https://x/karany.apk',
+          'url': 'https://api/assets/1',
+          'digest': 'sha256:e267',
+        },
+      ],
+    };
+    expect(releaseApk(release), {
+      'apk': 'https://x/karany.apk',
+      'asset': 'https://api/assets/1',
+      'sha256': 'e267',
+    });
+    expect(releaseApk({'assets': []}), isEmpty);
+  });
 }

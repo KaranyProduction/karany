@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+
+import 'app_links.dart';
+
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'app_info.dart';
+import 'app_updater.dart';
 import 'song_backdrop.dart' show LogoArt;
 import 'update_check.dart';
 import 'ui/glass.dart';
@@ -37,7 +41,7 @@ class AboutScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Karany',
+                appName,
                 textAlign: TextAlign.center,
                 style: text.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w700,
@@ -83,7 +87,7 @@ class AboutScreen extends StatelessWidget {
                       ),
                       onTap: () => showLicensePage(
                         context: context,
-                        applicationName: 'Karany',
+                        applicationName: appName,
                         applicationVersion: version,
                       ),
                     ),
@@ -94,7 +98,7 @@ class AboutScreen extends StatelessWidget {
               Text(
                 'Mọi xử lý âm thanh chạy trên máy. App chỉ gửi tên bài lên '
                 'LRCLIB để tìm lời, tải model ở lần dùng đầu, và vài giờ hỏi '
-                'GitHub một lần xem có bản mới không. Karany không liên kết '
+                'GitHub một lần xem có bản mới không. $appName không liên kết '
                 'với YouTube hay Google.',
                 style: small,
               ),
@@ -143,11 +147,13 @@ class _UpdateTileState extends State<_UpdateTile> {
 
   @override
   Widget build(BuildContext context) {
+    final newer = _newer;
+    if (newer != null) return _UpdateNow(version: newer);
     final small = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: _newer == null ? AppColors.muted : AppColors.orange);
+        ?.copyWith(color: AppColors.muted);
     return ListTile(
       leading: const Icon(Icons.system_update_rounded),
-      title: Text(_newer == null ? 'Kiểm tra bản mới' : 'Tải bản $_newer'),
+      title: const Text('Kiểm tra bản mới'),
       subtitle: _result == null ? null : Text(_result!, style: small),
       trailing: _checking
           ? const SizedBox.square(
@@ -155,11 +161,54 @@ class _UpdateTileState extends State<_UpdateTile> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : null,
-      onTap: _checking
-          ? null
-          : _newer != null
-          ? () => AboutScreen.open(latestApkUrl)
-          : _check,
+      onTap: _checking ? null : _check,
+    );
+  }
+}
+
+/// Downloads and installs [version] when tapped, showing how it goes.
+class _UpdateNow extends StatelessWidget {
+  const _UpdateNow({required this.version});
+
+  final String version;
+
+  @override
+  Widget build(BuildContext context) {
+    final updater = AppUpdater.instance;
+    return ListenableBuilder(
+      listenable: updater,
+      builder: (context, _) {
+        final step = updater.step;
+        final downloading = step == UpdateStep.downloading;
+        return ListTile(
+          leading: const Icon(Icons.system_update_rounded),
+          title: Text('Cập nhật lên bản $version'),
+          subtitle: Text(
+            updater.describe(),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: step == UpdateStep.failed
+                  ? AppColors.coral
+                  : AppColors.orange,
+            ),
+          ),
+          trailing: downloading
+              ? SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: updater.progress,
+                  ),
+                )
+              : step == UpdateStep.failed && browserCanUpdate
+              ? IconButton(
+                  tooltip: 'Tải bằng trình duyệt',
+                  icon: const Icon(Icons.open_in_browser_rounded),
+                  onPressed: () => AboutScreen.open(latestApkUrl),
+                )
+              : null,
+          onTap: downloading ? null : () => updater.update(version),
+        );
+      },
     );
   }
 }

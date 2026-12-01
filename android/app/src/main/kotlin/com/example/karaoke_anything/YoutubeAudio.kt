@@ -58,7 +58,7 @@ object YoutubeAudio {
     @Volatile
     private var initialized = false
 
-    private fun init() {
+    internal fun init() {
         if (initialized) return
         synchronized(this) {
             if (!initialized) {
@@ -152,12 +152,12 @@ object YoutubeAudio {
     )
 
     /** The smallest thumbnail that still looks sharp in a list row. */
-    private fun thumbnail(images: List<Image>): String? {
+    internal fun thumbnail(images: List<Image>): String? {
         val sorted = images.sortedBy { it.width }
         return (sorted.firstOrNull { it.width >= 320 } ?: sorted.lastOrNull())?.url
     }
 
-    private fun plainText(description: Description?): String {
+    internal fun plainText(description: Description?): String {
         val content = description?.content.orEmpty()
         return if (description?.type == Description.Type.HTML) {
             Html.fromHtml(content, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -242,7 +242,7 @@ object YoutubeAudio {
         return target
     }
 
-    private fun load(url: String): StreamInfo {
+    internal fun load(url: String): StreamInfo {
         init()
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, url)
@@ -257,7 +257,7 @@ object YoutubeAudio {
         return info
     }
 
-    private fun errorCode(error: Exception): String = when (error) {
+    internal fun errorCode(error: Exception): String = when (error) {
         is AgeRestrictedContentException -> "age_restricted"
         is PrivateContentException -> "private"
         is GeographicRestrictionException -> "geo"
@@ -268,7 +268,7 @@ object YoutubeAudio {
         else -> "extraction"
     }
 
-    private fun bestAudio(info: StreamInfo): AudioStream {
+    internal fun bestAudio(info: StreamInfo): AudioStream {
         val candidates = info.audioStreams.filter {
             it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
         }

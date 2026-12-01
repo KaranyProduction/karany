@@ -91,4 +91,6 @@ dependencies {
     // YouTube changes break it.
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // FileProvider, to hand a downloaded update to the installer.
+    implementation("androidx.core:core:1.9.0")
 }

@@ -1,7 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 
 import 'about_screen.dart';
+import 'app_updater.dart';
 import 'app_info.dart';
+import 'extras.dart';
 import 'karaoke_screen.dart';
 import 'media_controls.dart';
 import 'now_playing_bar.dart';
@@ -37,7 +39,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Karany',
+      title: appName,
       theme: appTheme(),
       home: const MusicLibrary(),
     );
@@ -106,6 +108,8 @@ class _MusicLibraryState extends State<MusicLibrary>
 
   Future<void> _checkUpdate() async {
     final version = await newerVersion();
+    // This is the newest: an update downloaded before was installed.
+    if (version == null) AppUpdater.cleanUp();
     if (mounted && version != null) setState(() => _update = version);
   }
 
@@ -253,7 +257,7 @@ class _MusicLibraryState extends State<MusicLibrary>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Karany',
+                        appName,
                         style: text.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -338,6 +342,18 @@ class _MusicLibraryState extends State<MusicLibrary>
                     ),
                   ),
                 ),
+                for (final extra in extraActions) ...[
+                  const SizedBox(width: 10),
+                  _Action(
+                    compact: short,
+                    label: extra.label,
+                    hint: extra.hint,
+                    icon: extra.icon,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => extra.open()),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -473,40 +489,85 @@ class _UpdateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return GlassCard(
-      strong: true,
-      radius: 20,
-      padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-      child: Row(
-        children: [
-          const Icon(Icons.system_update_rounded, color: AppColors.orange),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Có bản mới $version',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+    final updater = AppUpdater.instance;
+    return ListenableBuilder(
+      listenable: updater,
+      builder: (context, _) {
+        final step = updater.step;
+        final downloading = step == UpdateStep.downloading;
+        return GlassCard(
+          strong: true,
+          radius: 20,
+          padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.system_update_rounded,
+                    color: AppColors.orange,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Có bản mới $version',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          updater.describe(),
+                          style: text.bodySmall?.copyWith(
+                            color: step == UpdateStep.failed
+                                ? AppColors.coral
+                                : AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: downloading
+                        ? null
+                        : () => updater.update(version),
+                    child: Text(switch (step) {
+                      UpdateStep.idle => 'Cập nhật',
+                      UpdateStep.downloading => 'Đang tải',
+                      UpdateStep.failed => 'Thử lại',
+                      _ => 'Cài đặt',
+                    }),
+                  ),
+                  IconButton(
+                    tooltip: 'Để sau',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: downloading ? null : onDismiss,
+                  ),
+                ],
+              ),
+              if (downloading)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 8, 12, 2),
+                  child: LinearProgressIndicator(
+                    value: updater.progress,
+                    minHeight: 3,
+                    borderRadius: BorderRadius.circular(2),
+                    backgroundColor: AppColors.edge,
+                  ),
                 ),
-                Text(
-                  'Tải về rồi cài đè, bài đã tạo vẫn giữ nguyên.',
-                  style: text.bodySmall?.copyWith(color: AppColors.muted),
+              if (step == UpdateStep.failed && browserCanUpdate)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => AboutScreen.open(latestApkUrl),
+                    child: const Text('Tải bằng trình duyệt'),
+                  ),
                 ),
-              ],
-            ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => AboutScreen.open(latestApkUrl),
-            child: const Text('Tải'),
-          ),
-          IconButton(
-            tooltip: 'Để sau',
-            icon: const Icon(Icons.close_rounded),
-            onPressed: onDismiss,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

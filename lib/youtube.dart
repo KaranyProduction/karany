@@ -158,7 +158,8 @@ String formatViews(int views) {
   return '$count lượt xem';
 }
 
-String _message(PlatformException error) => switch (error.code) {
+/// What to tell the user about a failed YouTube call.
+String youtubeErrorMessage(PlatformException error) => switch (error.code) {
   'invalid_link' => 'Link này không phải video YouTube.',
   'live' => 'Chưa hỗ trợ video đang phát trực tiếp.',
   'age_restricted' =>
@@ -183,11 +184,13 @@ String _message(PlatformException error) => switch (error.code) {
 Future<T> _call<T>(String method, Map<String, Object?> args) async {
   try {
     final result = await _channel.invokeMethod<T>(method, args);
-    if (result == null) throw StateError(_message(PlatformException(code: '')));
+    if (result == null) {
+      throw StateError(youtubeErrorMessage(PlatformException(code: '')));
+    }
     return result;
   } on PlatformException catch (error) {
     if (error.code == 'cancelled') throw const CancelledException();
-    throw StateError(_message(error));
+    throw StateError(youtubeErrorMessage(error));
   }
 }
 

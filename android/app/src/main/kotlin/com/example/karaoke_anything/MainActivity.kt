@@ -13,7 +13,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -82,6 +84,11 @@ class MainActivity : AudioServiceActivity() {
                     val uri = call.argument<String>("uri")?.let(Uri::parse)
                     if (uri == null) result.success(null) else artwork(uri, result)
                 }
+                "canInstallUpdates" -> result.success(canInstallUpdates())
+                "installUpdate" -> installUpdate(
+                    call.argument<String>("path").orEmpty(),
+                    result
+                )
                 "stop" -> {
                     finishPreview()
                     result.success(null)
@@ -129,6 +136,7 @@ class MainActivity : AudioServiceActivity() {
                 result.error("service_failed", error.message, null)
             }
         }
+        Extras.configure(this, flutterEngine)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -467,6 +475,40 @@ class MainActivity : AudioServiceActivity() {
         } catch (_: Exception) {
             finishPreview("playback_failed")
         }
+    }
+
+    /** Whether the user lets Karany install apps (asked once, in Settings). */
+    private fun canInstallUpdates(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            packageManager.canRequestPackageInstalls()
+
+    /**
+     * Opens the system installer on a downloaded update, which shows what it
+     * installs and asks the user. Android only accepts it over this app if it
+     * is signed with the same key. Without permission to install apps yet,
+     * opens the Settings screen to allow it and returns "permission".
+     */
+    private fun installUpdate(path: String, result: MethodChannel.Result) {
+        val file = File(path)
+        val updates = File(cacheDir, "updates")
+        if (!file.isFile || file.parentFile?.canonicalPath != updates.canonicalPath) {
+            return result.error("invalid_update", null, null)
+        }
+        if (!canInstallUpdates()) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return result.success("permission")
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+        startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+        result.success("started")
     }
 
     private fun finishPreview(error: String? = null) {

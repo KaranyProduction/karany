@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'karaoke_screen.dart';
 import 'queue_screen.dart';
+import 'search_history.dart';
 import 'song_queue.dart';
 import 'song_cache.dart';
 import 'ui/glass.dart';
@@ -58,6 +59,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
   void initState() {
     super.initState();
     _loadMade();
+    SearchHistory.instance.load();
   }
 
   @override
@@ -99,6 +101,8 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     final query = youtubeQuery(_text.text, _hint);
     if (query.isEmpty || (typing && query == _lastQuery)) return;
     _lastQuery = query;
+    // What was typed, without the hint, to search again later.
+    SearchHistory.instance.add(_text.text);
     if (!typing) FocusScope.of(context).unfocus();
     final search = ++_search;
     setState(() {
@@ -211,6 +215,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: TextField(
+              onTapOutside: hideKeyboard,
               controller: _text,
               autofocus: copied == null,
               textInputAction: TextInputAction.search,
@@ -287,13 +292,78 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
             ),
           ],
           const SizedBox(height: 8),
-          Expanded(child: _body(context)),
+          Expanded(
+            // Recent searches show while the field is empty.
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_text, SearchHistory.instance]),
+              builder: (context, _) => _body(context),
+            ),
+          ),
         ],
       ),
     );
   }
 
+  /// Searches for [text] from the history.
+  void _searchAgain(String text) {
+    _typing?.cancel();
+    _text.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _run();
+  }
+
+  Widget _history(BuildContext context, List<String> searches) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Tìm gần đây',
+                style: small?.copyWith(color: AppColors.muted),
+              ),
+            ),
+            TextButton(
+              onPressed: SearchHistory.instance.clear,
+              child: const Text('Xóa hết'),
+            ),
+          ],
+        ),
+        GlassCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (final search in searches)
+                ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: Text(
+                    search,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Bỏ khỏi lịch sử',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => SearchHistory.instance.remove(search),
+                  ),
+                  onTap: () => _searchAgain(search),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _body(BuildContext context) {
+    final searches = SearchHistory.instance.value;
+    if (_text.text.trim().isEmpty && searches.isNotEmpty) {
+      return _history(context, searches);
+    }
     if (_searching) return const Center(child: CircularProgressIndicator());
     final error = _error;
     if (error != null) {

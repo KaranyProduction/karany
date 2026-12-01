@@ -135,6 +135,7 @@ class _LyricsSearchState extends State<_LyricsSearch> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: TextField(
+                onTapOutside: hideKeyboard,
                 controller: _query,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _search(),

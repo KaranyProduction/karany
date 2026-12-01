@@ -222,6 +222,7 @@ class SingerPicker extends StatelessWidget {
         if (typing) ...[
           const SizedBox(height: 8),
           TextField(
+            onTapOutside: hideKeyboard,
             autofocus: true,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,

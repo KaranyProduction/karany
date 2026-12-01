@@ -220,6 +220,7 @@ class _MusicLibraryState extends State<MusicLibrary>
     // actions shrink to one line, leaving room for the songs.
     final short = MediaQuery.sizeOf(context).height < 560;
     final searchField = TextField(
+      onTapOutside: hideKeyboard,
       controller: _search,
       onChanged: (value) => setState(() => _query = value),
       decoration: InputDecoration(

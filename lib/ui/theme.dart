@@ -149,3 +149,9 @@ ThemeData appTheme() {
     dividerTheme: const DividerThemeData(color: AppColors.edge, space: 1),
   );
 }
+
+/// For every text field's `onTapOutside`: a tap anywhere else, or starting
+/// to scroll, puts the keyboard away. Flutter only does this with a mouse.
+/// Buttons inside the field (clear) count as inside.
+void hideKeyboard(PointerDownEvent _) =>
+    FocusManager.instance.primaryFocus?.unfocus();

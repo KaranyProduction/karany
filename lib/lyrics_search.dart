@@ -273,6 +273,10 @@ LyricsChoice? chooseLyrics(
   return timeLyrics(recognized, ranked.first.$1, length, score: best);
 }
 
+/// Recognized syllables after which [chooseEarlyLyrics] has heard enough:
+/// lyrics that do not fit by then are not this song's.
+const earlyLyricsGiveUp = 100;
+
 /// Lyrics for a song still being processed: the result whose words account
 /// for most of the lines [recognized] so far, aligned to them up to where
 /// recognition has reached. Null until one clearly fits.
@@ -288,7 +292,7 @@ LyricsChoice? chooseEarlyLyrics(
 ) {
   if (recognized.isEmpty) return null;
   final heard = recognized.fold(0, (n, l) => n + syllables(l.text).length);
-  final needed = heard >= 100
+  final needed = heard >= earlyLyricsGiveUp
       ? 0.45
       : heard >= 40
       ? 0.6

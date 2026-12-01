@@ -230,6 +230,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
             const SizedBox(height: 12),
             Expanded(
               child: TextField(
+                onTapOutside: hideKeyboard,
                 controller: _text,
                 expands: true,
                 maxLines: null,

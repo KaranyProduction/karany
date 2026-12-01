@@ -195,15 +195,29 @@ class KaraokeSession extends ChangeNotifier {
 
   /// New lines recognized: shows them, or the online lyrics they match.
   void _onLiveLines() {
-    final lines = live?.lines.value ?? const <TimedText>[];
-    final choice = earlyChoice;
-    // Until online lyrics fit, the recognized lines show as they come.
-    if (choice == null) earlyLyrics.value = lines;
+    // Recognized lines are often wrong: they show only once no online
+    // lyrics are coming, or they would show and run for the moment it
+    // takes the real ones to fit.
+    if (earlyChoice == null && _showRecognized) {
+      earlyLyrics.value = live?.lines.value ?? const [];
+    }
     _matchEarly();
   }
 
+  /// Whether no online lyrics are coming while processing, so recognized
+  /// lines show: none found, offline, or none fit once plenty was heard.
+  bool _showRecognized = false;
+
+  void _giveUpOnline() {
+    if (_showRecognized) return;
+    _showRecognized = true;
+    if (earlyChoice == null) {
+      earlyLyrics.value = live?.lines.value ?? const [];
+    }
+  }
+
   /// Aligns the online results to the lines recognized so far, off the UI
-  /// thread, one run at a time.
+  /// thread, one run at a time. Once some fit, only those are aligned again.
   Future<void> _matchEarly() async {
     final online = _online;
     if (online == null) return;
@@ -219,16 +233,26 @@ class KaraokeSession extends ChangeNotifier {
         try {
           matches = await online;
         } on Object {
-          return; // Offline: recognized lines it is.
+          return _giveUpOnline(); // Offline or LRCLIB too slow.
         }
+        if (matches.isEmpty) return _giveUpOnline();
         final heard = live?.lines.value ?? const <TimedText>[];
-        if (matches.isEmpty || heard.isEmpty) return;
-        final choice = await _earlyLyricsOf(heard, matches);
+        if (heard.isEmpty) return;
+        final chosen = earlyChoice;
+        final choice = await _earlyLyricsOf(
+          heard,
+          chosen == null ? matches : [chosen.match],
+        );
         if (_disposed || live == null || song != null) return;
         if (choice != null) {
           earlyChoice = choice;
           earlyLyrics.value = choice.lines;
           _changed();
+        } else if (chosen == null &&
+            heard.fold(0, (n, l) => n + syllables(l.text).length) >=
+                earlyLyricsGiveUp) {
+          // Plenty heard and nothing fits: these are not the lyrics.
+          _giveUpOnline();
         }
       } while (_matchAgain);
     } finally {
@@ -270,7 +294,9 @@ class KaraokeSession extends ChangeNotifier {
       song.lines.addListener(_onLiveLines);
       live = song;
       // Real lyrics can replace recognized ones while processing goes on.
-      _online ??= searchAllLyrics(searchTitle)..ignore();
+      _online ??= searchAllLyrics(
+        searchTitle,
+      ).timeout(const Duration(seconds: 10))..ignore();
       _onLiveLines();
       _changed();
       player.setAudioSource(song.source).ignore();

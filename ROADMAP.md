@@ -63,7 +63,7 @@ Cách làm (`lib/live_song.dart`):
 - Chỉ cho tua tới phần đã xử lý (trừ lề 3 giây). Thanh tua hiện phần đã xong bằng màu nhạt hơn.
 - Trên máy chậm (xử lý chậm hơn tốc độ phát), app chờ đến khi phát từ đầu tới cuối mà không bắt kịp phần đang xử lý, dựa trên tốc độ đo được từ đầu bài.
 - Trong lúc xử lý, nút Beat/Giọng và Lời bị tắt. Nhận lại bằng model tiếng Anh và bước chọn lời cuối cùng vẫn chạy sau khi có lời của cả bài, rồi thay lời đang hiện.
-- App tìm lời trên LRCLIB ngay khi bắt đầu xử lý. Mỗi khi nhận thêm câu, app căn các kết quả với phần đã nghe (`chooseEarlyLyrics`); khi một bản lời khớp rõ, câu đã nghe hiện bằng chữ của lời đó thay cho lời nhận dạng thô. Vì vài câu đầu dễ khớp nhầm, ngưỡng cao hơn lúc có cả bài: từ 40 âm tiết và khớp ≥60%, hoặc từ 100 âm tiết và khớp ≥45%. Trong `tools/eval/partial_lyrics.dart` (25 bài cắt ở 20–90 giây), lời bài khác khớp tối đa 47% từ 40 âm tiết và 28% từ 100 âm tiết. Kết quả tìm được dùng lại cho bước chọn lời cuối cùng.
+- App tìm lời trên LRCLIB ngay khi bắt đầu xử lý. Mỗi khi nhận thêm câu, app căn các kết quả với phần đã nghe (`chooseEarlyLyrics`); khi một bản lời khớp rõ, câu đã nghe hiện bằng chữ của lời đó thay cho lời nhận dạng thô. Vì vài câu đầu dễ khớp nhầm, ngưỡng cao hơn lúc có cả bài: từ 40 âm tiết và khớp ≥60%, hoặc từ 100 âm tiết và khớp ≥45%. Trong `tools/eval/partial_lyrics.dart` (25 bài cắt ở 20–90 giây), lời bài khác khớp tối đa 47% từ 40 âm tiết và 28% từ 100 âm tiết. Kết quả tìm được dùng lại cho bước chọn lời cuối cùng. Trong lúc chờ tìm và căn, màn hình hiện "Đang nhận diện lời…" chứ không hiện lời nhận dạng thô (dễ sai), để không có câu sai chạy một lúc rồi mới đổi; lời thô chỉ hiện khi chắc không có lời chuẩn: không tìm thấy, mất mạng hay LRCLIB quá 10 giây, hoặc đã nghe 100 âm tiết mà không bản nào khớp. Đã khớp rồi thì các lần sau chỉ căn lại bản đó.
 - Cache chỉ được ghi khi cả bài đã xong. Thoát giữa chừng thì xử lý bị hủy và thư mục tạm bị dọn như trước.
 
 Còn lại cần đo trên điện thoại thật: thời gian tới lúc hát được, và việc chạy song song tách giọng với nhận lời có làm máy nóng hoặc chậm hơn không.
@@ -89,6 +89,7 @@ Khi app chạy nền, bài đang hát hiện trong thông báo phát nhạc củ
 
 - Màn hình hát xoay ngang (hoặc trên màn hình rộng) chia đôi: ảnh bìa, nguồn lời và điều khiển bên trái; lời hát bên phải, cỡ chữ theo chiều cao màn hình (22–48).
 - Thư viện và kết quả tìm YouTube xếp thành lưới nhiều cột khi đủ chỗ (`SongList` trong `lib/ui/glass.dart`); điện thoại xoay ngang có 2 cột.
+- Ô tìm YouTube nhớ 15 lần tìm gần nhất (`lib/search_history.dart`, file `youtube_searches.json` trên máy). Ô trống thì hiện "Tìm gần đây": chạm để tìm lại, ✕ để bỏ một mục, **Xóa hết** để xóa lịch sử. App tự tìm khi người dùng ngừng gõ 1 giây, nên lần tìm kéo dài hoặc rút ngắn lần ngay trước ("tinh ta" rồi "tinh ta hai nga") thay luôn mục đó, không để lại mục gõ dở.
 - Màn hình thấp (điện thoại xoay ngang): ô tìm trong thư viện nằm cạnh tiêu đề, ba nút thu thành một dòng; màn hình "Chuẩn bị karaoke" chia hai cột.
 - Các màn hình khác giới hạn bề ngang nội dung (760 điểm, lưới 1.200 điểm) và đặt giữa, để không bị kéo dãn trên máy tính bảng.
 

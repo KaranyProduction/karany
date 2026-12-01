@@ -12,3 +12,9 @@
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
     <fields>;
 }
+
+# MainActivity removes the media notification through audio_service's
+# service object, found by name.
+-keepclassmembers class com.ryanheise.audioservice.AudioService {
+    static ** instance;
+}

@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.app.ServiceCompat
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.AudioServicePlugin
@@ -83,6 +84,25 @@ class MainActivity : AudioServiceActivity() {
                 "artwork" -> {
                     val uri = call.argument<String>("uri")?.let(Uri::parse)
                     if (uri == null) result.success(null) else artwork(uri, result)
+                }
+                "mediaStopped" -> {
+                    // audio_service only asks its service to stop, which it
+                    // does not while this screen is bound to it, so the media
+                    // notification stayed after the song ended: remove it.
+                    // Its service object is not public; proguard-rules.pro
+                    // keeps the field's name.
+                    val service = try {
+                        Class.forName("com.ryanheise.audioservice.AudioService")
+                            .getDeclaredField("instance")
+                            .apply { isAccessible = true }
+                            .get(null) as? android.app.Service
+                    } catch (_: Exception) {
+                        null
+                    }
+                    service?.let {
+                        ServiceCompat.stopForeground(it, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    }
+                    result.success(null)
                 }
                 "canInstallUpdates" -> result.success(canInstallUpdates())
                 "installUpdate" -> installUpdate(

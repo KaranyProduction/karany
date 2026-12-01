@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The media notification names its icon from Dart (lib/media_controls.dart),
-     which resource shrinking cannot see. -->
+<!-- The media notification names its icons from Dart (lib/media_controls.dart),
+     and audio_service its button icons by name: resource shrinking cannot see
+     either, and without the button icons Android rejects the controls, so
+     the notification never shows. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_karany" />
+    tools:keep="@drawable/ic_stat_karany,@drawable/audio_service_*" />

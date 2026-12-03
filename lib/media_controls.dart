@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -14,18 +15,88 @@ import 'ui/theme.dart';
 
 /// Something other than a song that the media controls show and drive
 /// instead while it plays, such as a video in a build with more features.
-class MediaGuest {
-  MediaGuest({required this.player, required this.item, this.seek, this.stop});
+/// Where a [MediaGuest] is, for the media controls.
+typedef MediaGuestState = ({
+  bool playing,
+  bool loading,
+  bool completed,
+  Duration position,
+  Duration? duration,
+  Duration buffered,
+  double speed,
+});
 
-  /// Plays its sound; play, pause and the position follow it.
-  final AudioPlayer player;
+/// Something other than a song that the media controls show and drive
+/// instead while it plays, such as a video in a build with more features:
+/// any player, through these functions.
+class MediaGuest {
+  MediaGuest({
+    required this.item,
+    required this.changes,
+    required this.state,
+    required this.play,
+    required this.pause,
+    required this.seek,
+    this.stop,
+  });
+
+  /// A guest playing in just_audio's [player].
+  factory MediaGuest.audio(
+    AudioPlayer player,
+    MediaItem item, {
+    Future<void> Function(Duration position)? seek,
+    void Function()? stop,
+  }) => MediaGuest(
+    item: item,
+    changes: _Streams([player.playbackEventStream, player.durationStream]),
+    state: () => (
+      playing: player.playing,
+      loading:
+          player.processingState == ProcessingState.loading ||
+          player.processingState == ProcessingState.buffering,
+      completed: player.processingState == ProcessingState.completed,
+      position: player.position,
+      duration: player.duration,
+      buffered: player.bufferedPosition,
+      speed: player.speed,
+    ),
+    play: player.play,
+    pause: player.pause,
+    seek: seek ?? player.seek,
+    stop: stop,
+  );
+
   final MediaItem item;
 
-  /// How to seek, when more than [player] must move (a picture).
-  final Future<void> Function(Duration position)? seek;
+  /// Notifies when [state] may have changed.
+  final Listenable changes;
+  final MediaGuestState Function() state;
+  final Future<void> Function() play, pause;
+  final Future<void> Function(Duration position) seek;
 
   /// What the stop button (or swiping the app away) does besides pausing.
   final void Function()? stop;
+}
+
+/// Streams as a [Listenable].
+class _Streams extends ChangeNotifier {
+  _Streams(List<Stream<Object?>> streams) {
+    for (final stream in streams) {
+      _subscriptions.add(
+        stream.listen((_) => notifyListeners(), onError: (Object _) {}),
+      );
+    }
+  }
+
+  final _subscriptions = <StreamSubscription<Object?>>[];
+
+  @override
+  void dispose() {
+    for (final s in _subscriptions) {
+      s.cancel();
+    }
+    super.dispose();
+  }
 }
 
 /// Shows the song being sung where Android shows media: a notification with
@@ -67,7 +138,11 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
 
   KaraokeSession? _session;
   MediaGuest? _guest;
-  final _guestSubscriptions = <StreamSubscription<Object?>>[];
+
+  /// What was last told Android about the guest, to skip repeats: players
+  /// report their position several times a second.
+  MediaGuestState? _told;
+  DateTime _toldAt = DateTime(0);
   final _subscriptions = <StreamSubscription<Object?>>[];
   String? _described;
   KaraokeSession? _handedOver;
@@ -98,23 +173,34 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
   }
 
   void _host(MediaGuest? guest) {
-    for (final subscription in _guestSubscriptions) {
-      subscription.cancel();
-    }
-    _guestSubscriptions.clear();
+    _guest?.changes.removeListener(_guestChanged);
     _guest = guest;
     _described = null;
-    if (guest != null) {
-      _guestSubscriptions
-        ..add(
-          guest.player.playbackEventStream.listen(
-            (_) => _broadcast(),
-            onError: (Object _, StackTrace _) {},
-          ),
-        )
-        ..add(guest.player.durationStream.listen((_) => _describe()));
-    }
+    _told = null;
+    guest?.changes.addListener(_guestChanged);
     _describe();
+    _broadcast();
+  }
+
+  void _guestChanged() {
+    final guest = _guest;
+    if (guest == null) return;
+    final now = guest.state(), told = _told;
+    if (told != null) {
+      // Android moves the position on by itself while playing: only tell
+      // it news, or a position away from where it would be.
+      final elapsed = DateTime.now().difference(_toldAt) * told.speed;
+      final expected = told.playing ? told.position + elapsed : told.position;
+      final same =
+          now.playing == told.playing &&
+          now.loading == told.loading &&
+          now.completed == told.completed &&
+          now.duration == told.duration &&
+          now.speed == told.speed &&
+          (now.position - expected).abs() < const Duration(seconds: 1);
+      if (same) return;
+    }
+    if (now.duration != told?.duration) _describe();
     _broadcast();
   }
 
@@ -122,7 +208,7 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
   void _describe() {
     final guest = _guest;
     if (guest != null) {
-      mediaItem.add(guest.item.copyWith(duration: guest.player.duration));
+      mediaItem.add(guest.item.copyWith(duration: guest.state().duration));
       return;
     }
     final s = _session;
@@ -159,28 +245,28 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
   void _broadcast() {
     final guest = _guest;
     if (guest != null) {
-      final player = guest.player;
+      final now = guest.state();
+      _told = now;
+      _toldAt = DateTime.now();
       playbackState.add(
         PlaybackState(
           controls: [
             MediaControl.rewind,
-            player.playing ? MediaControl.pause : MediaControl.play,
+            now.playing ? MediaControl.pause : MediaControl.play,
             MediaControl.fastForward,
             MediaControl.stop,
           ],
           systemActions: const {MediaAction.seek},
           androidCompactActionIndices: const [0, 1, 2],
-          processingState: switch (player.processingState) {
-            ProcessingState.idle ||
-            ProcessingState.loading => AudioProcessingState.loading,
-            ProcessingState.buffering => AudioProcessingState.buffering,
-            ProcessingState.ready => AudioProcessingState.ready,
-            ProcessingState.completed => AudioProcessingState.completed,
-          },
-          playing: player.playing,
-          updatePosition: player.position,
-          bufferedPosition: player.bufferedPosition,
-          speed: player.speed,
+          processingState: now.completed
+              ? AudioProcessingState.completed
+              : now.loading
+              ? AudioProcessingState.buffering
+              : AudioProcessingState.ready,
+          playing: now.playing,
+          updatePosition: now.position,
+          bufferedPosition: now.buffered,
+          speed: now.speed,
         ),
       );
       return;
@@ -256,20 +342,24 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
-    if (_guest case final guest?) return guest.player.play();
+    if (_guest case final guest?) return guest.play();
     final s = _session;
     if (s != null && s.playable && !s.player.playing) await s.togglePlay();
   }
 
   @override
-  Future<void> pause() async => (_guest?.player ?? _session?.player)?.pause();
+  Future<void> pause() async {
+    if (_guest case final guest?) return guest.pause();
+    await _session?.player.pause();
+  }
 
   /// 10 s back or forward, for a guest.
   Future<void> _skip(int seconds) async {
     final guest = _guest;
     if (guest == null) return;
-    final length = guest.player.duration ?? Duration.zero;
-    var to = guest.player.position + Duration(seconds: seconds);
+    final state = guest.state();
+    final length = state.duration ?? Duration.zero;
+    var to = state.position + Duration(seconds: seconds);
     if (to < Duration.zero) to = Duration.zero;
     if (length > Duration.zero && to > length) to = length;
     await seek(to);
@@ -284,7 +374,7 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> seek(Duration position) async {
     if (_guest case final guest?) {
-      return (guest.seek ?? guest.player.seek)(position);
+      return guest.seek(position);
     }
     final s = _session;
     if (s == null || !s.playable) return;
@@ -303,7 +393,7 @@ class MediaControls extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> stop() async {
     if (_guest case final guest?) {
-      await guest.player.pause();
+      await guest.pause();
       guest.stop?.call();
       return;
     }

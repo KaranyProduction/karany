@@ -34,16 +34,35 @@ Future<void> main() async {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.openStartScreen = true});
+
+  /// Whether to open the build's [startScreen]; tests of the library don't.
+  final bool openStartScreen;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: appName,
       theme: appTheme(),
-      home: const MusicLibrary(),
+      home: MusicLibrary(openStartScreen: openStartScreen),
     );
   }
+}
+
+const _marked =
+    'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ';
+const _plain =
+    'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd';
+
+/// [text] in lower case without Vietnamese marks, for searching as people
+/// type, often without them.
+String foldVietnamese(String text) {
+  final out = StringBuffer();
+  for (final char in text.toLowerCase().split('')) {
+    final i = _marked.indexOf(char);
+    out.write(i < 0 ? char : _plain[i]);
+  }
+  return out.toString();
 }
 
 class AudioTrack {
@@ -71,10 +90,23 @@ class AudioTrack {
     final time = '${duration.inMinutes}:$seconds';
     return artist.isEmpty || artist == '<unknown>' ? time : '$artist · $time';
   }
+
+  /// Whether [query] is in the title or artist, ignoring case; true for
+  /// an empty one.
+  /// Vietnamese typed without its marks matches too ("lac troi" finds
+  /// "Lạc Trôi").
+  bool matches(String query) {
+    final q = foldVietnamese(query.trim());
+    return q.isEmpty ||
+        foldVietnamese(displayTitle).contains(q) ||
+        foldVietnamese(artist).contains(q);
+  }
 }
 
 class MusicLibrary extends StatefulWidget {
-  const MusicLibrary({super.key});
+  const MusicLibrary({super.key, this.openStartScreen = true});
+
+  final bool openStartScreen;
 
   @override
   State<MusicLibrary> createState() => _MusicLibraryState();
@@ -83,13 +115,10 @@ class MusicLibrary extends StatefulWidget {
 class _MusicLibraryState extends State<MusicLibrary>
     with WidgetsBindingObserver {
   List<AudioTrack> _tracks = [];
-  String _query = '';
-  final _search = TextEditingController();
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _search.dispose();
     super.dispose();
   }
 
@@ -117,6 +146,13 @@ class _MusicLibraryState extends State<MusicLibrary>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (startScreen case final open? when widget.openStartScreen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => open()));
+      });
+    }
     _scan();
     _checkUpdate();
     // Links shared from YouTube while the app runs, then one that launched it.
@@ -140,7 +176,9 @@ class _MusicLibraryState extends State<MusicLibrary>
       );
       return;
     }
-    _openYoutube(link);
+    openSharedLink(context, link).then((handled) {
+      if (!handled && mounted) _openYoutube(link);
+    });
   }
 
   void _openYoutube(String link) {
@@ -153,15 +191,24 @@ class _MusicLibraryState extends State<MusicLibrary>
     // Offer a YouTube link the user just copied.
     String? copied;
     try {
-      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      // Not waited on for long: the search matters more than the offer.
+      final data = await Clipboard.getData(Clipboard.kTextPlain)
+          .timeout(const Duration(milliseconds: 500));
       copied = findYoutubeLink(data?.text ?? '');
-    } on PlatformException {
+    } on Object {
+      // No clipboard (tests, some phones): nothing to offer.
       copied = null;
     }
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => YoutubeSearchScreen(copiedLink: copied),
+        builder: (_) => YoutubeSearchScreen(
+          copiedLink: copied,
+          local: (context, query) => [
+            for (final track in _tracks)
+              if (track.matches(query)) _trackTile(context, track),
+          ],
+        ),
       ),
     );
   }
@@ -211,35 +258,96 @@ class _MusicLibraryState extends State<MusicLibrary>
     }
   }
 
+  /// A song on the device: sing it, or queue it.
+  Widget _trackTile(BuildContext context, AudioTrack track) {
+    final text = Theme.of(context).textTheme;
+    return GlassCard(
+      radius: 20,
+      padding: const EdgeInsets.all(12),
+      // With songs queued or playing, ask where this one goes.
+      onTap: () => singOrQueue(
+        context,
+        track.queued,
+        whenIdle: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (context) => TrackScreen(track: track),
+          ),
+        ),
+        singNow: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (context) => KaraokeScreen(
+              source: track.uri,
+              title: track.displayTitle,
+              artist: track.knownArtist,
+            ),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          const OrangeTile(icon: Icons.music_note_rounded),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  track.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  track.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Thêm vào hàng đợi',
+            icon: const Icon(
+              Icons.playlist_add_rounded,
+              color: AppColors.muted,
+            ),
+            onPressed: () => addToQueue(context, track.queued),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final query = _query.trim().toLowerCase();
-    final matches = _tracks.where((track) {
-      return track.displayTitle.toLowerCase().contains(query) ||
-          track.artist.toLowerCase().contains(query);
-    }).toList();
+    final matches = _tracks;
     final text = Theme.of(context).textTheme;
 
     // Sideways phones are short: the search sits beside the title and the
     // actions shrink to one line, leaving room for the songs.
     final short = MediaQuery.sizeOf(context).height < 560;
-    final searchField = TextField(
-      onTapOutside: hideKeyboard,
-      controller: _search,
-      onChanged: (value) => setState(() => _query = value),
-      decoration: InputDecoration(
-        prefixIcon: const Icon(Icons.search_rounded),
-        hintText: 'Tìm bài hát hoặc nghệ sĩ',
-        suffixIcon: _query.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'Xóa',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () {
-                  _search.clear();
-                  setState(() => _query = '');
-                },
-              ),
+    // One search for YouTube and the device, on its own screen.
+    final searchField = Semantics(
+      button: true,
+      label: 'Tìm bài hát',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _openYoutubeSearch,
+        // Looks like the search field it opens, but only opens it.
+        child: const AbsorbPointer(
+          child: TextField(
+            readOnly: true,
+            canRequestFocus: false,
+            decoration: InputDecoration(
+              prefixIcon: Icon(Icons.search_rounded),
+              hintText: 'Tìm bài hát hoặc dán link YouTube',
+            ),
+          ),
+        ),
       ),
     );
     return GlassScaffold(
@@ -311,18 +419,17 @@ class _MusicLibraryState extends State<MusicLibrary>
               ),
             ),
           SizedBox(height: short ? 10 : 16),
+          if (!short) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: searchField,
+            ),
+            const SizedBox(height: 12),
+          ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                _Action(
-                  compact: short,
-                  label: 'YouTube',
-                  hint: 'Tìm hoặc dán link YouTube',
-                  icon: Icons.smart_display_rounded,
-                  onTap: _openYoutubeSearch,
-                ),
-                const SizedBox(width: 10),
                 _Action(
                   compact: short,
                   label: 'Chọn file',
@@ -358,14 +465,6 @@ class _MusicLibraryState extends State<MusicLibrary>
             ),
           ),
           const SizedBox(height: 16),
-          if (!short) ...[
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: searchField,
-            ),
-          ],
-          const SizedBox(height: 8),
           if (_scanning)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
@@ -389,9 +488,8 @@ class _MusicLibraryState extends State<MusicLibrary>
                         const SizedBox(height: 12),
                         Text(
                           _error ??
-                              (_tracks.isEmpty
-                                  ? 'Chưa tìm thấy nhạc trên máy.'
-                                  : 'Không tìm thấy bài hát phù hợp.'),
+                              'Chưa có nhạc trên máy. Tìm bài hát ở ô trên '
+                                  'để hát từ YouTube.',
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -406,70 +504,8 @@ class _MusicLibraryState extends State<MusicLibrary>
                 itemCount: matches.length,
                 // Card padding and border around the 48 tall tile.
                 rowHeight: 76,
-                itemBuilder: (context, index) {
-                  final track = matches[index];
-                  return GlassCard(
-                    radius: 20,
-                    padding: const EdgeInsets.all(12),
-                    // With songs queued or playing, ask where this one goes.
-                    onTap: () => singOrQueue(
-                      context,
-                      track.queued,
-                      whenIdle: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (context) => TrackScreen(track: track),
-                        ),
-                      ),
-                      singNow: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (context) => KaraokeScreen(
-                            source: track.uri,
-                            title: track.displayTitle,
-                            artist: track.knownArtist,
-                          ),
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const OrangeTile(icon: Icons.music_note_rounded),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                track.displayTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                track.subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.bodySmall?.copyWith(
-                                  color: AppColors.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Thêm vào hàng đợi',
-                          icon: const Icon(
-                            Icons.playlist_add_rounded,
-                            color: AppColors.muted,
-                          ),
-                          onPressed: () => addToQueue(context, track.queued),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                itemBuilder: (context, index) =>
+                    _trackTile(context, matches[index]),
               ),
             ),
           const QueueBar(),

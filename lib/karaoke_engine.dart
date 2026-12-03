@@ -532,6 +532,29 @@ Future<Directory> prepareKaraokeVideo(
   }
 });
 
+/// Runs [work] like processing a song: after the song before it, with the
+/// processing notification showing what [work] reports (its cancel button
+/// cancels [work]'s token), for downloads a build with more features adds.
+Future<Directory> runInBackground(
+  String title,
+  void Function(String) status,
+  Future<Directory> Function(CancelToken token, void Function(String) report)
+  work, {
+  CancelToken? cancel,
+}) => _queued(status, cancel, (token) async {
+  await _notify('start', title);
+  void report(String text) {
+    status(text);
+    if (!token.isCancelled) _notify('update', text);
+  }
+
+  try {
+    return await work(token, report);
+  } finally {
+    await _notify('stop');
+  }
+});
+
 /// The first file in [song] named [name] with any extension, or null.
 Future<File?> songFile(Directory song, String name) async {
   await for (final entity in song.list()) {

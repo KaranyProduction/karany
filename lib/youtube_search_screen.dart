@@ -26,12 +26,20 @@ String youtubeQuery(String text, String? hint) {
   return words.contains(hint) ? query : '$query $hint';
 }
 
-/// Searches YouTube for songs, or opens a pasted link.
+/// Songs on the device matching a search, as tiles to show.
+typedef LocalSongs = List<Widget> Function(BuildContext context, String query);
+
+/// Searches YouTube for songs, or opens a pasted link; the songs on the
+/// device that match are one tap away.
 class YoutubeSearchScreen extends StatefulWidget {
-  const YoutubeSearchScreen({super.key, this.copiedLink});
+  const YoutubeSearchScreen({super.key, this.copiedLink, this.local});
 
   /// A YouTube link on the clipboard, offered above the results.
   final String? copiedLink;
+
+  /// The songs on the device matching a query; all of them for an empty
+  /// one. Without it, YouTube alone is searched.
+  final LocalSongs? local;
 
   @override
   State<YoutubeSearchScreen> createState() => _YoutubeSearchScreenState();
@@ -40,6 +48,9 @@ class YoutubeSearchScreen extends StatefulWidget {
 class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
   final _text = TextEditingController();
   String? _hint;
+
+  /// Showing the songs on the device instead of YouTube.
+  bool _onDevice = false;
   List<YoutubeResult> _results = [];
   bool _more = false, _searching = false, _loadingMore = false;
   String? _error;
@@ -82,6 +93,8 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     _typing?.cancel();
     // A pasted link opens on Enter instead, not by itself while typing.
     if (text.trim().length < 2 || findYoutubeLink(text) != null) return;
+    // On the device, the list filters as typed; YouTube waits until shown.
+    if (_onDevice) return;
     _typing = Timer(_typingPause, () => _run(typing: true));
   }
 
@@ -90,6 +103,10 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     final link = findYoutubeLink(_text.text);
     if (link != null) {
       _openLink(link);
+      return;
+    }
+    if (_onDevice) {
+      FocusScope.of(context).unfocus();
       return;
     }
     _run();
@@ -207,7 +224,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     return GlassScaffold(
       // Results fill a grid on tablets.
       maxWidth: GlassScaffold.wideWidth,
-      title: const Text('YouTube'),
+      title: const Text('Tìm bài hát'),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -223,7 +240,7 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: 'Tên bài hát hoặc link YouTube',
+                hintText: 'Tên bài hát, nghệ sĩ hoặc link YouTube',
                 // Typing searches by itself, so the field only needs a way
                 // to start over.
                 suffixIcon: ValueListenableBuilder<TextEditingValue>(
@@ -240,20 +257,58 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final hint in searchHints)
-                  ChoiceChip(
-                    label: Text(hint),
-                    selected: _hint == hint,
-                    onSelected: (_) => _pickHint(hint),
-                  ),
-              ],
+          if (widget.local case final local?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: ListenableBuilder(
+                listenable: _text,
+                builder: (context, _) {
+                  final found = local(context, _text.text.trim()).length;
+                  return SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      selectedBackgroundColor: AppColors.orange,
+                      selectedForegroundColor: AppColors.onOrange,
+                    ),
+                    segments: [
+                      const ButtonSegment(
+                        value: false,
+                        icon: Icon(Icons.smart_display_rounded),
+                        label: Text('YouTube'),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        icon: const Icon(Icons.library_music_rounded),
+                        label: Text('Trong máy · $found'),
+                      ),
+                    ],
+                    selected: {_onDevice},
+                    onSelectionChanged: (picked) {
+                      _typing?.cancel();
+                      setState(() => _onDevice = picked.single);
+                      // Back on YouTube: search what was typed meanwhile.
+                      if (!_onDevice) _run(typing: true);
+                    },
+                  );
+                },
+              ),
             ),
-          ),
+          if (!_onDevice)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  for (final hint in searchHints)
+                    ChoiceChip(
+                      label: Text(hint),
+                      selected: _hint == hint,
+                      onSelected: (_) => _pickHint(hint),
+                    ),
+                ],
+              ),
+            ),
           if (copied != null) ...[
             const SizedBox(height: 12),
             Padding(
@@ -359,7 +414,34 @@ class _YoutubeSearchScreenState extends State<YoutubeSearchScreen> {
     );
   }
 
+  /// The matching songs on the device.
+  Widget _localBody(BuildContext context, LocalSongs local) {
+    final tiles = local(context, _text.text.trim());
+    if (tiles.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            _text.text.trim().isEmpty
+                ? 'Chưa có nhạc trên máy.'
+                : 'Không có bài nào trong máy khớp.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.muted),
+          ),
+        ),
+      );
+    }
+    return SongList(
+      itemCount: tiles.length,
+      rowHeight: 76,
+      itemBuilder: (context, index) => tiles[index],
+    );
+  }
+
   Widget _body(BuildContext context) {
+    if (widget.local case final local? when _onDevice) {
+      return _localBody(context, local);
+    }
     final searches = SearchHistory.instance.value;
     if (_text.text.trim().isEmpty && searches.isNotEmpty) {
       return _history(context, searches);

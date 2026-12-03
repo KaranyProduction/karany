@@ -199,7 +199,7 @@ object YoutubeAudio {
         return save(stream.content, stream.itagItem?.contentLength, target, progress, cancelled)
     }
 
-    private fun bestVideo(info: StreamInfo, maxHeight: Int): VideoStream {
+    internal fun bestVideo(info: StreamInfo, maxHeight: Int): VideoStream {
         val candidates = info.videoOnlyStreams.filter {
             it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height > 0
         }

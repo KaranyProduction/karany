@@ -39,14 +39,31 @@ const _page = r"""
 #player,iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
 </head><body><div id="player"></div>
 <script>
+// Going in or out of full screen pauses the video: it plays on if it was
+// playing then.
+var player, playing = false, pausedAt = 0, fullScreenAt = 0;
+function playOn() { setTimeout(function () { player.playVideo(); }, 300); }
+document.addEventListener('fullscreenchange', function () {
+  fullScreenAt = Date.now();
+  if (playing || Date.now() - pausedAt < 1500) playOn();
+});
 function onYouTubeIframeAPIReady() {
-  new YT.Player('player', {
+  player = new YT.Player('player', {
     videoId: '{id}',
-    // Turning the phone sideways fills the screen instead of fs.
-    playerVars: {autoplay: 1, playsinline: 1, rel: 0, fs: 0, origin: '{origin}'},
+    // Its full-screen button turns the video sideways, as does turning the
+    // phone.
+    playerVars: {autoplay: 1, playsinline: 1, rel: 0, fs: 1, origin: '{origin}'},
     events: {
       onReady: function (e) { e.target.playVideo(); },
-      onStateChange: function (e) { if (e.data === 0) Karany.postMessage('ended'); },
+      onStateChange: function (e) {
+        if (e.data === 1) playing = true;
+        if (e.data === 2) {
+          if (playing && Date.now() - fullScreenAt < 1500) playOn();
+          playing = false;
+          pausedAt = Date.now();
+        }
+        if (e.data === 0) Karany.postMessage('ended');
+      },
       onError: function (e) { Karany.postMessage('error ' + e.data); }
     }
   });
@@ -64,6 +81,14 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
   /// cannot play); null otherwise.
   int? _nextUp;
   Timer? _countdown;
+
+  /// YouTube's full-screen view of the video, while its full-screen button
+  /// has it shown, and what tells the player it was left.
+  Widget? _fullView;
+  VoidCallback? _fullViewLeft;
+
+  /// Moves the player, not a new one, as the layout changes.
+  final _playerKey = GlobalKey();
 
   void _onPlayer(JavaScriptMessage message) {
     if (!mounted || SongQueue.instance.next == null || _nextUp != null) return;
@@ -157,10 +182,41 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
     if (yes == true && mounted) _singDownloaded(tone: tone);
   }
 
+  /// The player's full-screen button: the video fills the screen sideways,
+  /// whichever way the phone is held.
+  void _showFullView(Widget view, VoidCallback left) {
+    if (!mounted) return;
+    setState(() {
+      _fullView = view;
+      _fullViewLeft = left;
+    });
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  /// Full screen left from the player; the phone turns as it is held again.
+  void _hideFullView() {
+    if (_fullView == null) return;
+    _fullViewLeft = null;
+    SystemChrome.setPreferredOrientations(const []);
+    if (mounted) setState(() => _fullView = null);
+  }
+
+  /// Full screen left with Back: the player is told.
+  void _leaveFullView() {
+    final left = _fullViewLeft;
+    _hideFullView();
+    left?.call();
+  }
+
   @override
   void dispose() {
     keepScreenOn(false);
     _countdown?.cancel();
+    if (_fullView != null) SystemChrome.setPreferredOrientations(const []);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -186,6 +242,10 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
       if (platform is AndroidWebViewController) {
         // Start playing without a tap on the video first.
         await platform.setMediaPlaybackRequiresUserGesture(false);
+        await platform.setCustomWidgetCallbacks(
+          onShowCustomWidget: _showFullView,
+          onHideCustomWidget: _hideFullView,
+        );
       }
       // Ends and errors come back through this channel, to move on to the
       // next queued song.
@@ -213,7 +273,9 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
 
   Widget _player() {
     final web = _web;
-    if (web != null) return WebViewWidget(controller: web);
+    if (web != null) {
+      return WebViewWidget(key: _playerKey, controller: web);
+    }
     return ColoredBox(
       color: Colors.black,
       child: Center(
@@ -237,10 +299,24 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
           ),
       ],
     );
-    if (landscape) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: withNextUp(_player()),
+    final fullView = _fullView;
+    if (landscape || fullView != null) {
+      return PopScope(
+        canPop: fullView == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _leaveFullView();
+        },
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: withNextUp(
+            Stack(
+              children: [
+                Positioned.fill(child: _player()),
+                if (fullView != null) Positioned.fill(child: fullView),
+              ],
+            ),
+          ),
+        ),
       );
     }
     final text = Theme.of(context).textTheme;
@@ -271,7 +347,8 @@ class _YoutubeVideoScreenState extends State<YoutubeVideoScreen> {
                       Expanded(
                         child: Text(
                           'Video karaoke có sẵn lời trên hình nên được phát '
-                          'trực tiếp. Xoay ngang điện thoại để xem toàn màn hình.',
+                          'trực tiếp. Bấm nút toàn màn hình trên video hoặc '
+                          'xoay ngang điện thoại để hát toàn màn hình.',
                           style: text.bodySmall,
                         ),
                       ),
